@@ -1024,7 +1024,8 @@ export const useStore = create<AppState>()(
 
         // ---- datos de ejemplo: la app llena en un toque, para explorar (demo/socios) ----
         // Cuatro cultivos en momentos distintos del ciclo, con bitácoras verosímiles
-        // retrodatadas. Son cultivos normales: se abren, se tocan y se eliminan igual.
+        // retrodatadas. Todos de una maceta en tierra (la carpa nueva), uno por técnica: LST en
+        // vegetativo, poda apical en floración y sin poda el terminado. Son cultivos normales: se abren, se tocan y se eliminan igual.
         seedDemo: async () => {
           if (get().grows.some((g) => g.grow.startsWith('Demo · '))) {
             set({ toast: 'Los datos de ejemplo ya están en tu lista', pendingUndo: null })
@@ -1039,29 +1040,30 @@ export const useStore = create<AppState>()(
           // riego por revisión: los riegos confirmados con "pesa poco" dejan su intervalo (ts = el del
           // evento de riego); con 3 en vegetativo, la demo ya muestra el ritmo aprendido (~3 días)
           // abono: la plántula en tierra abonada (solo agua unas 3 semanas desde el trasplante), el
-          // vegetativo en tierra sin abono con su marca y la floración en coco con su tabla repartida
+          // vegetativo y la floración en tierra sin abono con su marca
           // semillas: feminizadas, salvo el vegetativo, que muestra la tarea de mirar los nudos
-          const g1 = mk({ grow: 'Demo · Plántula', plants: 2, pots: 2, potL: 7, substrate: 'tierra', seedType: 'foto', seedSex: 'fem', soakTs: now - 5 * D, germTs: now - 3 * D, lastWaterTs: now - 1 * D,
+          const g1 = mk({ grow: 'Demo · Plántula', plants: 1, pots: 1, potL: 7, substrate: 'tierra', seedType: 'foto', seedSex: 'fem', soakTs: now - 5 * D, germTs: now - 3 * D, lastWaterTs: now - 1 * D,
             nutrientesId: 'biobizz', tierraAbonada: 'si',
             waterBaseTs: now - 1 * D, waterSamples: [{ ts: now - 1 * D, h: 48, stage: 'plantula' }] })
-          const g2 = mk({ grow: 'Demo · Vegetativo', plants: 3, pots: 3, potL: 11, substrate: 'tierra', seedType: 'foto', seedSex: 'regular', training: 'lst', soakTs: now - 30 * D, germTs: now - 28 * D, lastWaterTs: now - 2 * D, readings: { temp: 25, hr: 62, ph: 6.5 }, readingDays: { temp: 27, hr: 27, ph: 27 },
+          const g2 = mk({ grow: 'Demo · Vegetativo', plants: 1, pots: 1, potL: 11, substrate: 'tierra', seedType: 'foto', seedSex: 'regular', training: 'lst', soakTs: now - 30 * D, germTs: now - 28 * D, lastWaterTs: now - 2 * D, readings: { temp: 25, hr: 62, ph: 6.5 }, readingDays: { temp: 27, hr: 27, ph: 27 },
             nutrientesId: 'canna-terra', tierraAbonada: 'no',
             waterBaseTs: now - 2 * D, lastCheckTs: now - 3 * D, wetTipDone: true,
             waterSamples: [{ ts: now - 8 * D, h: 72, stage: 'veg' }, { ts: now - 5 * D, h: 72, stage: 'veg' }, { ts: now - 2 * D, h: 72, stage: 'veg' }] })
-          const g3 = mk({ grow: 'Demo · Floración', plants: 3, pots: 3, potL: 19, substrate: 'coco', seedType: 'foto', seedSex: 'fem', soakTs: now - 63 * D, germTs: now - 61 * D, flowerTs: now - 21 * D, lastWaterTs: now - 1 * D, readings: { ph: 5.9, hr: 48 }, readingDays: { ph: 55, hr: 58 },
-            nutrientesId: 'canna-coco' })
-          const g4 = mk({ grow: 'Demo · Terminado', plants: 2, pots: 2, potL: 11, substrate: 'tierra', seedType: 'auto', seedSex: 'fem', soakTs: now - 100 * D, germTs: now - 98 * D, harvestedTs: now - 20 * D, finishedTs: now - 6 * D, dryWeight: 85,
+          const g3 = mk({ grow: 'Demo · Floración', plants: 1, pots: 1, potL: 19, substrate: 'tierra', seedType: 'foto', seedSex: 'fem', training: 'apical', soakTs: now - 63 * D, germTs: now - 61 * D, flowerTs: now - 21 * D, lastWaterTs: now - 3 * D, readings: { ph: 6.5, hr: 48 }, readingDays: { ph: 54, hr: 58 },
+            nutrientesId: 'canna-terra', tierraAbonada: 'no', waterBaseTs: now - 3 * D, wetTipDone: true,
+            waterSamples: [{ ts: now - 9 * D, h: 72, stage: 'flor' }, { ts: now - 6 * D, h: 72, stage: 'flor' }, { ts: now - 3 * D, h: 72, stage: 'flor' }] })
+          const g4 = mk({ grow: 'Demo · Terminado', plants: 1, pots: 1, potL: 11, substrate: 'tierra', seedType: 'auto', seedSex: 'fem', soakTs: now - 100 * D, germTs: now - 98 * D, harvestedTs: now - 20 * D, finishedTs: now - 6 * D, dryWeight: 45,
             tierraAbonada: 'si' })
           const evs: GrowEvent[] = []
           const ev = (growId: string, daysAgo: number, day: number, type: EventType, note?: string) =>
             evs.push({ growId, ts: now - daysAgo * D, day, type, note })
           // plántula: recién arranca
-          ev(g1.id, 5, 0, 'sembrado', '2 semillas en remojo')
-          ev(g1.id, 3, 0, 'transplante', 'Trasplantadas 2 plantas')
+          ev(g1.id, 5, 0, 'sembrado', '1 semilla en remojo')
+          ev(g1.id, 3, 0, 'transplante', 'Trasplantada 1 planta')
           ev(g1.id, 1, 2, 'riego', 'Riego · la tierra estaba seca')
           // veg: rutina de revisar la maceta + LST + mediciones
-          ev(g2.id, 30, 0, 'sembrado', '3 semillas en remojo')
-          ev(g2.id, 28, 0, 'transplante', 'Trasplantadas 3 plantas')
+          ev(g2.id, 30, 0, 'sembrado', '1 semilla en remojo')
+          ev(g2.id, 28, 0, 'transplante', 'Trasplantada 1 planta')
           ev(g2.id, 24, 4, 'riego')
           ev(g2.id, 20, 8, 'riego')
           ev(g2.id, 16, 12, 'medicion', 'pH 6.5 · en rango')
@@ -1075,20 +1077,23 @@ export const useStore = create<AppState>()(
           ev(g2.id, 2, 26, 'riego', 'Riego · la maceta pesaba poco')
           ev(g2.id, 1, 27, 'medicion', 'Temp 25 °C · en rango')
           // flor: cambio de luz + rutina
-          ev(g3.id, 63, 0, 'sembrado', '3 semillas en remojo')
-          ev(g3.id, 61, 0, 'transplante', 'Trasplantadas 3 plantas')
-          ev(g3.id, 40, 21, 'nota', 'Huelen increíble al abrir la carpa')
+          ev(g3.id, 63, 0, 'sembrado', '1 semilla en remojo')
+          ev(g3.id, 61, 0, 'transplante', 'Trasplantada 1 planta')
+          ev(g3.id, 36, 25, 'entrenamiento', 'Poda apical: corté la punta principal')
+          ev(g3.id, 28, 33, 'nota', 'Ya se ven las dos puntas nuevas, parejas')
           ev(g3.id, 21, 40, 'floracion', 'Cambié la luz a 12/12')
-          ev(g3.id, 14, 47, 'riego')
-          ev(g3.id, 7, 54, 'medicion', 'pH 5.9 · en rango')
+          ev(g3.id, 12, 49, 'riego', 'Riego · la maceta pesaba poco')
+          ev(g3.id, 9, 52, 'riego', 'Riego · la maceta pesaba poco')
+          ev(g3.id, 7, 54, 'medicion', 'pH 6.5 · en rango')
+          ev(g3.id, 6, 55, 'riego', 'Riego · la maceta pesaba poco')
+          ev(g3.id, 3, 58, 'riego', 'Riego · la maceta pesaba poco')
           ev(g3.id, 3, 58, 'medicion', 'HR 48% · en rango')
-          ev(g3.id, 1, 60, 'riego')
           // terminado: ciclo completo cerrado
-          ev(g4.id, 100, 0, 'sembrado', '2 semillas en remojo')
-          ev(g4.id, 98, 0, 'transplante', 'Trasplantadas 2 plantas')
+          ev(g4.id, 100, 0, 'sembrado', '1 semilla en remojo')
+          ev(g4.id, 98, 0, 'transplante', 'Trasplantada 1 planta')
           ev(g4.id, 66, 32, 'nota', 'Autofloreciente: arrancó la flor sola, puntual')
           ev(g4.id, 20, 78, 'cosecha')
-          ev(g4.id, 6, 92, 'terminado', 'Peso seco: 85 g · Buen primer ciclo, el próximo con más ventilación')
+          ev(g4.id, 6, 92, 'terminado', 'Peso seco: 45 g · Buen primer ciclo, el próximo con más ventilación')
           await addEventsBulk(evs).catch(() => {})
           set((st) => ({
             grows: [...st.grows, g1, g2, g3, g4],
