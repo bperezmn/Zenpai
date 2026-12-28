@@ -33,13 +33,12 @@ export default function WeekPlan({ onAction }: { onAction: (kind: PlanKind) => v
             <div key={d.dayTs} className="flex-1 min-w-0 flex flex-col items-center pt-2 pb-1.5"
               style={{
                 borderRadius: 5,
-                border: `1px solid ${important ? 'var(--warn)' : i === 0 ? '#fff' : 'rgba(255,255,255,.14)'}`,
-                background: i === 0 ? 'rgba(255,255,255,.06)' : 'transparent',
+                background: i === 0 ? 'rgba(255,255,255,.09)' : 'transparent',
               }}>
-              <span className="label" style={{ color: i === 0 ? '#fff' : undefined }}>{i === 0 ? 'Hoy' : DOW_SHORT[dt.getDay()]}</span>
-              <span className="mono text-[.95rem] mt-1 leading-none">{dt.getDate()}</span>
+              <span className="text-[.74rem]" style={{ color: i === 0 ? '#fff' : 'var(--faint)' }}>{i === 0 ? 'Hoy' : DOW_SHORT[dt.getDay()]}</span>
+              <span className="display text-[1rem] font-medium mt-1.5 leading-none">{dt.getDate()}</span>
               <span className="w-1 h-1 rounded-full mt-1.5"
-                style={{ background: d.tasks.length === 0 ? 'transparent' : pending ? '#fff' : 'var(--faint)' }} />
+                style={{ background: d.tasks.length === 0 ? 'transparent' : important ? 'var(--warn)' : pending ? '#fff' : 'var(--faint)' }} />
             </div>
           )
         })}
@@ -48,11 +47,11 @@ export default function WeekPlan({ onAction }: { onAction: (kind: PlanKind) => v
       {withTasks.length === 0 ? (
         <p className="text-[.8rem] leading-relaxed py-2" style={{ color: 'var(--muted)' }}>Esta semana no hay tareas para este cultivo.</p>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-6">
           {withTasks.map((d) => (
             <section key={d.dayTs}>
-              <div className="label mb-1.5">{dayTitle(d.dayTs, d.i)}</div>
-              <div className="space-y-2">
+              <div className="text-[.86rem] font-medium first-letter:uppercase" style={{ color: d.i === 0 ? '#fff' : 'var(--muted)' }}>{dayTitle(d.dayTs, d.i)}</div>
+              <div>
                 {d.tasks.map((t) => <TaskRow key={t.id} t={t} onAction={onAction} />)}
               </div>
             </section>
@@ -77,34 +76,25 @@ export default function WeekPlan({ onAction }: { onAction: (kind: PlanKind) => v
   )
 }
 
-function TaskRow({ t, onAction }: { t: PlanTask; onAction: (kind: PlanKind) => void }) {
+// una tarea: círculo, título y qué mirar. Toda la fila abre su acción
+export function TaskRow({ t, onAction }: { t: PlanTask; onAction: (kind: PlanKind) => void }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5"
-      style={{
-        borderRadius: 5,
-        border: `1px solid ${t.important ? 'var(--warn)' : 'rgba(255,255,255,.14)'}`,
-        background: t.important ? 'var(--warn-bg)' : 'rgba(255,255,255,.02)',
-      }}>
-      <button onClick={() => { if (!t.done) onAction(t.kind) }} disabled={t.done}
-        aria-label={t.done ? `${t.title}: hecho` : t.title}
-        className="w-11 h-11 flex-none flex items-center justify-center"
-        style={{
-          borderRadius: 5,
-          border: `1px solid ${t.done ? '#fff' : 'rgba(255,255,255,.4)'}`,
-          background: t.done ? '#fff' : 'transparent',
-          color: '#000',
-          cursor: t.done ? 'default' : 'pointer',
-        }}>
+    <button onClick={() => onAction(t.kind)} disabled={t.done} aria-label={t.done ? `${t.title}: hecho` : t.title}
+      className="w-full flex items-start gap-3.5 py-3.5 text-left hair"
+      style={{ background: 'none', borderTop: 0, borderLeft: 0, borderRight: 0, color: 'inherit', cursor: t.done ? 'default' : 'pointer' }}>
+      <span className="flex-none w-[22px] h-[22px] rounded-full flex items-center justify-center"
+        style={{ border: `1.5px solid ${t.done ? 'transparent' : t.important ? 'var(--warn)' : 'rgba(255,255,255,.35)'}`, color: '#5fd39a' }}>
         {t.done && (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         )}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div className="text-[.9rem] font-medium leading-tight" style={{ color: t.done ? 'var(--muted)' : '#fff' }}>{t.title}</div>
-        <div className="text-[.78rem] leading-snug mt-0.5" style={{ color: 'var(--muted)' }}>{t.detail}</div>
-      </div>
-    </div>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[.95rem] font-medium leading-snug" style={{ color: t.done ? 'var(--faint)' : '#fff' }}>{t.title}</span>
+        {!t.done && <span className="block text-[.84rem] leading-snug mt-1" style={{ color: 'var(--muted)' }}>{t.detail}</span>}
+      </span>
+      {!t.done && <svg className="flex-none mt-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>}
+    </button>
   )
 }

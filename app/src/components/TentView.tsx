@@ -3,7 +3,7 @@ import SceneFx from './SceneFx'
 import LightSheet from './LightSheet'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore, selectActive } from '../store'
-import { frontImg, cenitalLabels, preloadPreview, statusText, stageLabel, stageAt, previewStage, MAX_DAY, TIMELAPSE_URL, TIMELAPSE_DAYS, HAS_TIMELAPSE, type Cultivo, type MetricKey, type SceneState } from '../lib'
+import { frontImg, carpaNueva, cenitalLabels, preloadPreview, statusText, stageLabel, stageAt, previewStage, MAX_DAY, TIMELAPSE_URL, TIMELAPSE_DAYS, HAS_TIMELAPSE, type Cultivo, type MetricKey, type SceneState } from '../lib'
 import Lienzo from './Lienzo'
 
 // La escena cambia de foto (luz, tinte, vista, día de la previsualización) con un fundido: la
@@ -36,12 +36,17 @@ import Premium from './Premium'
 import TimelapseCamera from './TimelapseCamera'
 import PhotoScrub from './PhotoScrub'
 import { hasPhotoFrames } from '../timelapse'
+import { weekPlan, type PlanKind } from '../plan'
+import { sinPrisa } from '../hoy'
+
+function Opcion({ label, valor, onClick }: { label: string; valor?: string; onClick: () => void }) {
+  return <button onClick={onClick} className="opc">{label}{valor && <span className="text-[.86rem]" style={{ color: 'var(--faint)' }}>{valor}</span>}</button>
+}
 
 export default function TentView() {
   const c = useStore(selectActive)
   const guide = useStore((s) => s.guide)
-  const coachDone = useStore((s) => s.coachDone)
-  const markCoachDone = useStore((s) => s.markCoachDone)
+  const events = useStore((s) => s.events)
   const pendingUndo = useStore((s) => s.pendingUndo)
   const { view, toast, setToast, setPreview, previewDay, water, wilt, harvest, runUndo, setView, goHome, startNew } = useStore(
     useShallow((s) => ({
@@ -90,7 +95,10 @@ export default function TentView() {
   const [confirmHarvest, setConfirmHarvest] = useState(false)
   const [showFinish, setShowFinish] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
-  const [showCoach, setShowCoach] = useState(false)
+  // «Más»: lo que se usa de vez en cuando (vista de arriba, luz, fotos, editar)
+  const [showMore, setShowMore] = useState(false)
+  // la tarea elegida en el inicio: Hoy se abre directo en su acción
+  const [tarea, setTarea] = useState<PlanKind | undefined>(undefined)
   const sceneRef = useRef<HTMLDivElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
@@ -111,7 +119,10 @@ export default function TentView() {
     v.currentTime = Math.min(1, Math.max(0, previewDay! / TIMELAPSE_DAYS)) * d
   }, [preview, previewDay])
   const done = c.stage === 'secando'
-  const overlayOpen = showJournal || showToday || wateringHow !== false || showRecipe || showCheck || showFinish || showEdit || measureKey !== null || showLight || showDiag
+  // Luz no entra en la capa de atrás: LightSheet tiene la suya (si entrara, esta quedaría encima
+  // y el primer «atrás» no cerraría nada)
+  const backOpen = showJournal || showToday || wateringHow !== false || showRecipe || showCheck || showFinish || showEdit || measureKey !== null || showDiag || showMore
+  const overlayOpen = backOpen || showLight
   const anySheet = overlayOpen || showPremium || showCamera
   // sin fotos no hay modo fotos (p. ej. al borrar la última desde la bitácora)
   useEffect(() => { if (!hasPhotos && photoMode) setPhotoMode(false) }, [hasPhotos, photoMode])
@@ -119,8 +130,9 @@ export default function TentView() {
   // gesto atrás del sistema: cierra la capa superior (una a la vez), nunca mata la app.
   // El booleano compuesto mantiene UNA entrada de historial mientras haya alguna abierta
   // (las transiciones how-to → ficha no la alternan → sin carreras de history).
-  useBackClose(overlayOpen, () => {
-    if (showDiag) setShowDiag(false)
+  useBackClose(backOpen, () => {
+    if (showMore) setShowMore(false)
+    else if (showDiag) setShowDiag(false)
     else if (measureKey !== null) setMeasureKey(null)
     else if (showEdit) setShowEdit(false)
     else if (showFinish) setShowFinish(false)
@@ -138,15 +150,6 @@ export default function TentView() {
     return () => clearInterval(t)
   }, [])
 
-  // coach mark de primera visita: cómo regar + qué es el dock (una sola vez,
-  // nunca debajo/encima de otro overlay ni en preview)
-  useEffect(() => {
-    if (coachDone || intro || done || preview || anySheet) return
-    const t = setTimeout(() => setShowCoach(true), 700)
-    return () => clearTimeout(t)
-  }, [coachDone, intro, done, preview, anySheet])
-  function dismissCoach() { setShowCoach(false); markCoachDone() }
-
   // desde el aviso de "Mis cultivos": la carpa se abre con la revisión de la maceta ya abierta.
   // Cuando el historial se calma: su entrada de capa tiene que ir DESPUÉS de la de la pantalla
   // (y de cualquier atrás programático en vuelo), o el atrás se comería la que no toca.
@@ -154,6 +157,20 @@ export default function TentView() {
     if (!useStore.getState().pendingCheck) return
     useStore.setState({ pendingCheck: false })
     if (!intro && c.stage !== 'secando') whenHistorySettled(() => setShowCheck(true))
+  }, [])
+  // desde el inicio, con una tarea elegida: la carpa se abre en su acción
+  useEffect(() => {
+    const t = useStore.getState().pendingTask
+    if (!t) return
+    useStore.setState({ pendingTask: null })
+    if (intro || c.stage === 'secando' || t === 'tricomas') return
+    whenHistorySettled(() => {
+      if (t === 'riego' || t === 'abono' || t === 'deposito') setShowCheck(true)
+      else if (t === 'solucion') setShowRecipe(true)
+      else if (t === 'ph') setMeasureKey('ph')
+      else if (t === 'foto') setShowCamera(true)
+      else { setTarea(t); setShowToday(true) }
+    })
   }, [])
 
   // la previsualización sale sola tras unos segundos sin tocar (no es un modo para quedarse);
@@ -203,9 +220,6 @@ export default function TentView() {
   // tocar las plantas (o el aviso de Hoy): primero se revisa la maceta; el reloj no sabe si está
   // seca. mode 'solucion' (hidro): directo a la ficha de la solución nueva.
   function openCheck(mode?: 'solucion') {
-    // encontró el hotspot por su cuenta: el coach ya no tiene nada que enseñarle ahí
-    if (showCoach) setShowCoach(false)
-    if (!coachDone) markCoachDone()
     setDryOk(false)
     if (mode === 'solucion') { setShowRecipe(true); return }
     setShowCheck(true)
@@ -252,13 +266,17 @@ export default function TentView() {
 
   const tiles = metricsFor(guide)
   const attention = !preview && needsAttention(c)
+  // cuántas cosas quedan por hacer hoy (el número del botón Hoy)
+  const pendientes = preview ? 0 : weekPlan(c, events, Date.now(), guide)[0].tasks.filter((t) => !t.done && !sinPrisa(t)).length
+  const abrirLuz = () => { setShowMore(false); whenHistorySettled(() => setShowLight(true)) }
   const fmtVal = (v: number, dec: number) => (dec ? v.toFixed(dec) : Math.round(v).toString())
 
   return (
     <div className="absolute inset-0 select-none">
       {/* escena: la escena 3D reacciona a tus datos (luz, temperatura); en preview siempre "día" */}
       <div ref={sceneRef} className="absolute inset-0 overflow-hidden">
-        <div className={`absolute inset-0 escena-viva ${preview ? 'quieta' : ''}`}>
+        {/* de frente, la foto sube: las macetas quedan por encima del panel, no detrás */}
+        <div className={`absolute inset-0 escena-viva ${preview ? 'quieta' : ''}`} style={view === 'front' ? { top: -84, bottom: 84 } : undefined}>
           {/* la foto y lo que va encima comparten lienzo: de frente llena la pantalla; desde
               arriba cabe entera (con 3 macetas en fila, recortar cortaría las de los lados) */}
           {/* key: al cambiar de vista el lienzo nace de nuevo y la foto nueva se funde sin heredar
@@ -272,15 +290,14 @@ export default function TentView() {
                 style={{ opacity: preview ? 1 : 0, pointerEvents: 'none' }} />
             )}
             {/* tinte por temperatura dentro de la abertura de la puerta (frío azul / calor rojo) */}
-            <div className={`tinte ${scene === 'calor' ? 'tinte-calor' : 'tinte-frio'}`}
+            <div className={`tinte ${carpaNueva(c) ? 'tinte-nueva' : ''} ${scene === 'calor' ? 'tinte-calor' : 'tinte-frio'}`}
               style={{ opacity: view === 'front' && (scene === 'frio' || scene === 'calor') ? 1 : 0 }} />
             {/* zona de riego: el interior de la carpa, de la copa más alta al platito. Abre la
                 revisión de la maceta (o del depósito): el riego viene después, si hace falta */}
             {plantable && (
-              <button aria-label={c.substrate === 'hidro' ? 'Revisar el depósito' : 'Revisar la maceta'} onPointerDown={() => openCheck()}
-                onClick={(e) => { if (e.detail === 0) openCheck() }} /* Enter/Espacio: click sin pointerdown */
+              <button aria-label={c.substrate === 'hidro' ? 'Revisar el depósito' : 'Revisar la maceta'} onClick={() => openCheck()} /* no en pointerdown: el click del mismo toque caía en el fondo de la hoja y la cerraba */
                 className="absolute bg-transparent border-0 p-0 cursor-pointer"
-                style={{ left: '23%', top: '40%', width: '52%', height: '57%' }} />
+                style={{ left: '20%', top: '40%', width: '60%', height: '57%' }} />
             )}
             {view === 'cenital' && labels.map((l, i) => (
               <div key={i} className="cenname" style={{ left: l.x, top: l.y }}>{l.text}</div>
@@ -291,52 +308,26 @@ export default function TentView() {
               reales les metían neblina; la foto ya trae su propio bloom de la LED */}
           <SceneFx active={false} fan={c.fan} exhaust={c.exhaust} light={c.light} state={scene} humidity={c.readings.hr ?? null} />
           {/* tu timelapse: la foto real del día que señalas (o la última, en el presente) */}
-          {photoMode && view === 'front' && <PhotoScrub day={effDay} className="[--scrub-meta-bottom:196px]" />}
+          {photoMode && view === 'front' && <PhotoScrub day={effDay} className="[--scrub-meta-bottom:252px]" />}
         </div>
         <div className="absolute top-0 left-0 right-0 h-28 pointer-events-none" style={{ background: 'linear-gradient(180deg,rgba(4,7,10,.7),transparent)' }} />
-        <div className="absolute bottom-0 left-0 right-0 h-36 pointer-events-none" style={{ background: 'linear-gradient(0deg,rgba(4,7,10,.82),rgba(4,7,10,.28) 60%,transparent)' }} />
+        <div className="absolute bottom-0 left-0 right-0 h-72 pointer-events-none" style={{ background: 'linear-gradient(0deg,#000 28%,rgba(0,0,0,.55) 60%,transparent)' }} />
       </div>
 
-      {/* arriba-izquierda: volver + día/etapa (ámbar al previsualizar, toca para volver a hoy) */}
-      <div className="absolute left-3.5 top-4 z-30 flex items-center gap-2">
-        <button onClick={goHome} title="Mis cultivos" aria-label="Volver a mis cultivos" className="tbtn tbtn-ico">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+      {/* arriba: volver · día y etapa (ámbar al previsualizar, toca para volver a hoy) · Hoy */}
+      <div className="absolute left-2 right-3.5 top-2.5 z-30 flex items-center justify-between">
+        <button onClick={goHome} aria-label="Volver a mis cultivos" className="ibtn">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
-        <button onClick={() => preview && setPreview(null)} className="tbtn"
-          style={preview ? { borderColor: 'var(--warn)', color: 'var(--warn)' } : undefined}>
-          Día {effDay} · {stageLabel[effStage]}
+        <button onClick={() => preview && setPreview(null)} className="absolute left-1/2 -translate-x-1/2 h-11 flex items-baseline gap-2 whitespace-nowrap pt-3"
+          style={{ background: 'none', border: 0, color: preview ? 'var(--warn)' : '#fff', textShadow: '0 1px 10px rgba(0,0,0,.7)' }}>
+          <span className="display text-[1.02rem] font-semibold">Día {effDay}</span>
+          <span className="text-[.86rem]" style={{ color: preview ? 'var(--warn)' : 'var(--muted)' }}>{stageLabel[effStage]}</span>
         </button>
-      </div>
-
-      {/* arriba-derecha: Hoy, los consejos del mentor (según etapa y nivel) */}
-      <button onClick={() => setShowToday(true)} disabled={preview} className="tbtn absolute right-3.5 top-4 z-30 flex items-center gap-1.5">
-        Hoy
-        {attention && <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--blue)' }} />}
-      </button>
-
-      {/* borde derecho (vertical): vista superior + bitácora + (sed en veg) — solo texto */}
-      {/* pointer-events-none en la columna: sus huecos no roban toques a la zona de riego */}
-      <div className={`absolute right-3.5 ${view === 'cenital' ? 'top-[32%]' : 'top-[42%]'} z-30 flex flex-col items-end gap-2 pointer-events-none [&>button]:pointer-events-auto`}>
-        <button onClick={() => setView(view === 'cenital' ? 'front' : 'cenital')}
-          className="tbtn" style={view === 'cenital' ? { color: '#8ad2ff', borderColor: '#8ad2ff' } : undefined}>
-          {view === 'cenital' ? 'Frente' : 'Arriba'}
+        <button onClick={() => { setTarea(undefined); setShowToday(true) }} disabled={preview} className="hoybtn"
+          aria-label={pendientes ? `Hoy: ${pendientes} por hacer` : 'Hoy'}>
+          Hoy{pendientes > 0 && <span className="cuenta" style={attention ? { background: 'var(--warn)' } : undefined}>{pendientes}</span>}
         </button>
-        {/* desde arriba solo queda "Frente": las macetas van en fila y la columna las taparía */}
-        {view === 'front' && <button onClick={() => setShowJournal(true)} className="tbtn">Bitácora</button>}
-        {hasPhotos && view === 'front' && (
-          <button onClick={() => setPhotoMode(!photoMode)} aria-pressed={photoMode} className="tbtn"
-            style={photoMode ? { color: '#8ad2ff', borderColor: '#8ad2ff' } : undefined}>
-            {photoMode ? 'Guía' : 'Fotos'}
-          </button>
-        )}
-        {!done && view === 'front' && <button onClick={() => setShowEdit(true)} className="tbtn">Editar</button>}
-        {!done && !preview && view === 'front' && (
-          <button onClick={() => setShowLight(true)} className="tbtn" style={!c.light ? { color: 'var(--water)', borderColor: 'var(--water)' } : undefined}>
-            {c.light ? 'Luz' : 'Noche'}
-          </button>
-        )}
-        {/* prueba de hojas caídas: solo en desarrollo (en la app las anota el usuario al revisar) */}
-        {import.meta.env.DEV && isVeg && c.substrate !== 'hidro' && view === 'front' && <button onClick={wilt} className="tbtn">Caídas</button>}
       </div>
 
       {/* línea de tiempo HORIZONTAL (arriba) = previsualización del ciclo */}
@@ -366,11 +357,11 @@ export default function TentView() {
       )}
 
       {/* toast (con "Deshacer" cuando la última acción se puede revertir) */}
-      <div className={`absolute left-1/2 -translate-x-1/2 top-[92px] z-40 glass rounded-[5px] pl-4 text-[.78rem] font-semibold text-center flex items-center transition-all duration-300 ${toast ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-3 pointer-events-none'} ${toast && pendingUndo ? 'pr-0' : 'pr-4 py-2'}`} style={{ maxWidth: '82%' }}>
+      <div className={`absolute left-1/2 -translate-x-1/2 top-[92px] z-40 glass rounded-[5px] pl-4 text-[.78rem] font-semibold text-center flex items-center transition-all duration-300 ${toast ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-3 pointer-events-none'} ${toast && pendingUndo ? 'pr-0' : 'pr-4 py-2'}`} style={{ maxWidth: '82%', width: 'max-content' }}>
         <span className={toast && pendingUndo ? 'py-2' : undefined}>{toast}</span>
         {toast && pendingUndo && (
           <button onClick={runUndo} className="ml-3 px-3 font-semibold self-stretch flex items-center"
-            style={{ color: 'var(--blue)', minHeight: 36, borderLeft: '1px solid rgba(255,255,255,.16)', background: 'none' }}>Deshacer</button>
+            style={{ color: 'var(--water)', minHeight: 44, borderLeft: '1px solid rgba(255,255,255,.16)', background: 'none' }}>Deshacer</button>
         )}
       </div>
 
@@ -378,7 +369,7 @@ export default function TentView() {
           (pointer-events-none en el contenedor: sus zonas transparentes no deben
           robarle taps al hotspot de riego; cada hijo interactivo re-activa los suyos) */}
       {/* con la tarjeta de "levántala ahora" a la vista, el panel pasa por encima de la columna derecha */}
-      <div className={`absolute left-4 right-4 bottom-3 ${wetTip && !preview && !anySheet ? 'z-40' : 'z-20'} flex flex-col gap-2 pointer-events-none`}>
+      <div className={`absolute left-4 right-4 bottom-4 ${wetTip && !preview && !anySheet ? 'z-40' : 'z-20'} flex flex-col gap-2 pointer-events-none`}>
         {!preview && (c.stage === 'cosecha' || done) && (
           confirmHarvest && c.stage === 'cosecha' ? (
             <div className="glass rounded-[5px] px-4 py-3 text-center self-center pointer-events-auto" style={{ maxWidth: 360 }}>
@@ -415,65 +406,77 @@ export default function TentView() {
           </div>
         )}
 
-        {/* caption de estado: qué pasa y qué se puede tocar (el texto vive en statusText) */}
+        {/* qué pasa ahora, en una línea (el texto vive en statusText) */}
         {!preview && (
-          <div className="flex items-center justify-center gap-2 text-[.8rem] font-medium pointer-events-none"
-            style={{ color: '#fff', textShadow: '0 1px 8px rgba(0,0,0,.85)' }}>
-            <span className="w-1.5 h-1.5 rounded-full flex-none" style={{ background: 'var(--blue)' }} />
-            <span>{statusText(c, view)}</span>
-          </div>
+          <div className="text-center text-[.86rem] font-medium pointer-events-none mb-1"
+            style={{ color: '#fff', textShadow: '0 1px 8px rgba(0,0,0,.85)' }}>{statusText(c, view)}</div>
         )}
 
-        {/* dock: objetivos por etapa (toca una métrica para registrar tu medición) */}
-        <div className="dock-row flex gap-[7px] overflow-x-auto pointer-events-auto">
-            {tiles.map((m) => {
-              // la EC se juzga contra la de HOY (ecHoy): un día de solo agua (o con abono orgánico)
-              // no tiene objetivo, pero la casilla sigue abierta para anotar lo que marca el medidor
-              const hoy = m.key === 'ec' && !preview ? ecHoy(c, guide) : null
-              const range = hoy ? hoy.range : targetFor(m.key, effStage, c.substrate)
-              const noTarget = range === null && !hoy?.nota
-              const reading = c.readings[m.key]
-              const rDay = c.readingDays[m.key]
-              // una lectura solo es "fresca" si se tomó en la etapa actual (el pH no depende de la etapa)
-              const fresh = reading != null && (m.key === 'ph' || (rDay != null && stageAt(c, rDay) === effStage))
-              const showReading = !preview && fresh && !noTarget
-              const ev = showReading && range ? evalRange(m.key, reading!, range) : null
-              const color = ev ? STATUS_COLOR[ev.status] : 'var(--text)'
-                const markerPct = ev && range ? Math.min(98, Math.max(2, 28 + (44 * (reading! - range.lo)) / (range.hi - range.lo || 1))) : 50
-                return (
-                <button key={m.key} disabled={preview || noTarget} onClick={() => setMeasureKey(m.key)}
-                  className="tile relative flex-1 min-w-[30%] text-left"
-                  style={{ opacity: preview ? 0.45 : noTarget ? 0.5 : 1 }}>
-                  <div className="label">{m.label}</div>
-                  <div className="mono text-[1.2rem] font-medium leading-none mt-1.5" style={{ color: showReading ? color : 'var(--text)' }}>
-                    {showReading ? fmtVal(reading!, m.dec) : range ? fmtRange(range, m.dec) : '—'}
-                  </div>
-                  <div className="relative mt-2" style={{ height: 2, background: 'rgba(255,255,255,.14)' }}>
-                    {range && <div className="absolute" style={{ left: '28%', width: '44%', height: 2, background: 'rgba(255,255,255,.35)' }} />}
-                    {ev && <div className="absolute" style={{ left: `calc(${markerPct}% - 2px)`, top: -2, width: 4, height: 6, background: color }} />}
-                  </div>
-                  {showReading && range && <div className="label mt-1.5">meta {fmtRange(range, m.dec)}</div>}
-                  {!range && hoy?.nota && <div className="label mt-1.5">{hoy.soloAgua ? 'solo agua' : 'sin objetivo'}</div>}
-                </button>
-              )
-            })}
+        {/* tus lecturas: el número, y en palabras si va bien (toca una para anotar la tuya) */}
+        {!c.finishedTs && <div className="panel dock-row flex overflow-x-auto pointer-events-auto">
+          {tiles.map((m) => {
+            // la EC se juzga contra la de HOY (ecHoy): un día de solo agua (o con abono orgánico)
+            // no tiene objetivo, pero la casilla sigue abierta para anotar lo que marca el medidor
+            const hoy = m.key === 'ec' && !preview ? ecHoy(c, guide) : null
+            const range = hoy ? hoy.range : targetFor(m.key, effStage, c.substrate)
+            const noTarget = range === null && !hoy?.nota
+            const reading = c.readings[m.key]
+            const rDay = c.readingDays[m.key]
+            // una lectura solo es "fresca" si se tomó en la etapa actual (el pH no depende de la etapa)
+            const fresh = reading != null && (m.key === 'ph' || (rDay != null && stageAt(c, rDay) === effStage))
+            const showReading = !preview && fresh && !noTarget
+            const ev = showReading && range ? evalRange(m.key, reading!, range) : null
+            const o = m.key === 'ph' || m.key === 'vpd' ? 'o' : 'a'
+            const juicio = ev && range ? (ev.status === 'ok' ? 'En rango' : reading! < range.lo ? `Baj${o}` : `Alt${o}`) : null
+            const sub = juicio ?? (showReading ? 'Anotada' : range ? `Meta ${fmtRange(range, m.dec)}` : hoy?.soloAgua ? 'Solo agua' : 'Sin meta')
+            return (
+              <button key={m.key} disabled={preview || noTarget} onClick={() => setMeasureKey(m.key)}
+                className="tile flex-1 text-left" style={{ minWidth: tiles.length > 3 ? '30%' : 0, opacity: preview || noTarget ? 0.5 : 1 }}>
+                <span className="block text-[.78rem]" style={{ color: 'var(--muted)' }}>{m.key === 'hr' ? 'Humedad' : m.label}</span>
+                <span className="block display text-[1.35rem] font-semibold leading-none mt-1.5" style={{ color: showReading ? '#fff' : 'var(--faint)' }}>
+                  {showReading ? fmtVal(reading!, m.dec) : '—'}
+                </span>
+                <span className="block text-[.76rem] mt-1.5 whitespace-nowrap" style={{ color: ev && ev.status !== 'ok' ? STATUS_COLOR[ev.status] : 'var(--muted)' }}>{sub}</span>
+              </button>
+            )
+          })}
+        </div>}
+
+        {/* una acción a la vista y dos accesos. Blanca solo cuando de verdad toca revisar */}
+        <div className="flex gap-2 pointer-events-auto">
+          {view === 'cenital' ? (
+            <button onClick={() => setView('front')} className="bar flex-1">Ver de frente</button>
+          ) : !done ? (
+            <button onClick={() => openCheck()} disabled={preview} className={`bar flex-1 ${attention ? 'on' : ''}`}>
+              {c.substrate === 'hidro' ? 'Revisar el depósito' : 'Revisar la maceta'}
+            </button>
+          ) : (
+            <button onClick={() => setShowJournal(true)} className="bar flex-1">Bitácora</button>
+          )}
+          {!(done && view === 'front') && (
+            <button onClick={() => setShowJournal(true)} aria-label="Bitácora" className="bar bar-ico">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4h11v16H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9.5 9H14M9.5 13H14" /></svg>
+            </button>
+          )}
+          <button onClick={() => setShowMore(true)} aria-label="Más opciones" className="bar bar-ico">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="18" cy="12" r="1.5" /></svg>
+          </button>
         </div>
       </div>
 
-      {/* coach de primera visita: los dos controles que nada delata (regar + dock) */}
-      {showCoach && !anySheet && (
-        <div className="absolute inset-0 z-50 select-none" onClick={dismissCoach}
-          style={{ background: 'rgba(3,6,9,.5)', backdropFilter: 'blur(2px)' }}>
-          <div className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none" style={{ top: '76%' }}>
-            <span className="coach-ring" />
+      {showMore && (
+        <div className="absolute inset-0 z-50" onClick={() => setShowMore(false)}>
+          <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,.6)' }} />
+          <div role="dialog" aria-label="Más opciones" className="absolute left-0 right-0 bottom-0 glass rounded-t-3xl px-6 pt-3 pb-8" onClick={(e) => e.stopPropagation()} style={{ animation: 'sheetUp .28s ease-out' }}>
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full" style={{ background: 'var(--glass-bd)' }} />
+            <Opcion label={view === 'cenital' ? 'Ver de frente' : 'Ver desde arriba'} onClick={() => { setShowMore(false); setView(view === 'cenital' ? 'front' : 'cenital') }} />
+            {!done && <Opcion label="Tomar foto" onClick={() => { setShowMore(false); whenHistorySettled(() => setShowCamera(true)) }} />}
+            {hasPhotos && view === 'front' && <Opcion label={photoMode ? 'Volver a la carpa' : 'Ver mis fotos'} onClick={() => { setShowMore(false); setPhotoMode(!photoMode) }} />}
+            {!done && !preview && <Opcion label="Horario de luz" valor={c.light ? 'Encendida' : 'Apagada'} onClick={abrirLuz} />}
+            {!done && <Opcion label="Editar cultivo" onClick={() => { setShowMore(false); setShowEdit(true) }} />}
+            {/* prueba de hojas caídas: solo en desarrollo (en la app las anota el usuario al revisar) */}
+            {import.meta.env.DEV && isVeg && c.substrate !== 'hidro' && <Opcion label="Caídas" valor="solo desarrollo" onClick={() => { setShowMore(false); wilt() }} />}
           </div>
-          <div className="absolute left-8 right-8 text-center pointer-events-none" style={{ top: '38%' }}>
-            <div className="coach-tip"><b>Toca las plantas</b> para revisar {c.substrate === 'hidro' ? 'el depósito' : 'la maceta y regar'}.</div>
-          </div>
-          <div className="absolute left-6 right-6 text-center pointer-events-none" style={{ bottom: '112px' }}>
-            <div className="coach-tip">Abajo tienes los <b>objetivos de la etapa</b>. Toca una métrica para anotar tu lectura.</div>
-          </div>
-          <button onClick={dismissCoach} className="coach-ok">Entendido</button>
         </div>
       )}
 
@@ -499,11 +502,12 @@ export default function TentView() {
       {showEdit && <EditGrow onClose={() => setShowEdit(false)} />}
       {showJournal && <Journal onClose={() => setShowJournal(false)} />}
       {showToday && (
-        <Today onClose={() => setShowToday(false)}
+        <Today inicial={tarea} onClose={() => setShowToday(false)}
           onCheck={(mode) => { setShowToday(false); openCheck(mode) }}
           onLight={() => { setShowToday(false); setShowLight(true) }}
           onMeasure={(key) => { setShowToday(false); setMeasureKey(key) }}
           onPhoto={() => { setShowToday(false); setShowCamera(true) }}
+          onRecipe={() => { setShowToday(false); setDryOk(false); setShowRecipe(true) }}
           onDiagnose={() => { setShowToday(false); setShowDiag(true) }} />
       )}
       {showDiag && <Diagnostico onClose={() => setShowDiag(false)} onPremium={() => openPremium()} />}
@@ -518,6 +522,7 @@ export default function TentView() {
         .escena-viva{transform:none}
         .escena-viva.quieta{animation-play-state:paused}
         .tinte{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;transition:opacity .8s ease;clip-path:polygon(23.5% 9%,60% 8.5%,66% 9.5%,70% 12%,72.5% 16%,73.5% 20%,73.5% 80%,72.5% 84%,70% 87.5%,66% 90.5%,60% 91.5%,23.5% 91.5%)}
+        .tinte-nueva{clip-path:polygon(12.5% 2.5%,62% 2.5%,70% 4%,77% 8%,82% 14%,84% 20%,84% 80%,81.5% 88%,76% 94%,69% 97.5%,60% 98.4%,12.5% 98.4%)}
         .tinte-frio{background:radial-gradient(ellipse at 50% 38%,rgba(150,195,255,.95),rgba(90,140,255,.85) 75%)}
         .tinte-calor{background:radial-gradient(ellipse at 50% 38%,rgba(255,170,110,.95),rgba(255,110,60,.85) 75%)}
         @keyframes respira{from{transform:scale(1)}to{transform:scale(1.012)}}
@@ -525,22 +530,28 @@ export default function TentView() {
         @keyframes aparece{from{opacity:0}to{opacity:1}}
         @media (prefers-reduced-motion:reduce){.escena-viva,.aparece{animation:none}}
         .cenname{position:absolute;transform:translateX(-50%);background:rgba(0,0,0,.6);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.3);color:#fff;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;padding:.3rem .7rem;border-radius:5px;white-space:nowrap}
-        .tbtn{height:36px;padding:0 .75rem;border-radius:5px;background:rgba(0,0,0,.5);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.3);color:#fff;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-        .tbtn-ico{width:36px;padding:0}
         .abtn{height:40px;padding:0 1.25rem;border-radius:5px;border:1px solid #fff;background:#fff;color:#000;font-family:'Sora',system-ui,sans-serif;font-weight:600;font-size:.85rem;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
         .abtn.ghost{background:rgba(0,0,0,.5);backdrop-filter:blur(12px);border-color:rgba(255,255,255,.4);color:#fff;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:500}
-        .tile{background:rgba(0,0,0,.6);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.14);border-radius:5px;padding:10px 12px}
-        .tbtn:active{background:rgba(255,255,255,.14)}
-        .tbtn:disabled{opacity:.45}
+        .panel{background:rgba(8,9,11,.78);backdrop-filter:blur(18px);border-radius:5px}
+        .tile{padding:13px 14px;background:none;border:0;border-left:1px solid rgba(255,255,255,.09);color:inherit;cursor:pointer}
+        .tile:first-child{border-left:0}
+        .tile:active{background:rgba(255,255,255,.06)}
+        .bar{height:52px;border-radius:5px;border:0;background:rgba(8,9,11,.78);backdrop-filter:blur(18px);color:#fff;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .12s ease}
+        .bar.on{background:#fff;color:#000}
+        .bar:active{transform:scale(.985)}
+        .bar:disabled{opacity:.45}
+        .bar-ico{width:52px;flex:none}
+        .ibtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#fff;cursor:pointer;filter:drop-shadow(0 1px 6px rgba(0,0,0,.7))}
+        .hoybtn{height:44px;padding:0 6px;display:flex;align-items:center;gap:7px;background:none;border:0;color:#fff;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.95rem;cursor:pointer;text-shadow:0 1px 10px rgba(0,0,0,.7)}
+        .hoybtn:disabled{opacity:.4}
+        .cuenta{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#fff;color:#000;font-size:.76rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;text-shadow:none}
+        .opc{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.09);color:#fff;font-family:'Instrument Sans',system-ui,sans-serif;font-size:.98rem;font-weight:500;cursor:pointer;text-align:left}
+        .opc:last-child{border-bottom:0}
+        .opc:active{opacity:.6}
+        @keyframes sheetUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
         .dock-row{scrollbar-width:none;-ms-overflow-style:none;scroll-snap-type:x proximity}
         .dock-row::-webkit-scrollbar{display:none}
         .dock-row>button{scroll-snap-align:start}
-        .coach-ring{display:block;width:64px;height:64px;border-radius:50%;border:2px solid var(--acc);box-shadow:0 0 24px var(--glow);animation:coachPulse 1.6s ease-out infinite}
-        @keyframes coachPulse{0%{transform:scale(.7);opacity:.95}70%{transform:scale(1.25);opacity:.18}100%{transform:scale(1.35);opacity:0}}
-        .coach-tip{display:inline-block;background:rgba(8,14,11,.8);backdrop-filter:blur(14px);border:1px solid var(--glass-bd);border-radius:5px;padding:.6rem .95rem;font-size:.8rem;line-height:1.45;color:var(--text)}
-        .coach-tip b{color:var(--acc2);font-weight:700}
-        .coach-ok{position:absolute;left:50%;transform:translateX(-50%);bottom:40px;height:40px;padding:0 1.5rem;border:none;border-radius:5px;font-family:'Sora',system-ui,sans-serif;font-weight:600;font-size:.85rem;cursor:pointer;background:#fff;color:#000}
-        @media (prefers-reduced-motion: reduce){.coach-ring{animation:none}}
       `}</style>
     </div>
   )

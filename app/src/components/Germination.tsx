@@ -30,7 +30,11 @@ export default function Germination() {
     const s = useStore.getState()
     return abreSola(HOWTOS.germinacion.id, s.guide, s.howtoSeen)
   })
-  const [count, setCount] = useState(Math.min(seeds, 3))
+  // semillas regulares o «no sé»: se trasplantan todas las que brotaron (aún no se sabe cuáles
+  // son hembras); feminizadas, hasta 3 de entrada
+  const todas = c.seedSex !== 'fem'
+  const inicial = () => (todas ? seeds : Math.min(seeds, 3))
+  const [count, setCount] = useState(inicial)
 
   // el brote sigue el TIEMPO REAL de remojo (nada de simularlo): re-evaluar cada minuto
   const [, setTick] = useState(0)
@@ -47,7 +51,7 @@ export default function Germination() {
   // re-abriría en cada visita
   function closeGermHow() { markHowtoSeen(HOWTOS.germinacion.id); setShowGermHow(false) }
   // trasplantar: la guía se abre sola si toca (abreSola); si no, directo a elegir cuántas
-  const elegir = () => { setCount(Math.min(seeds, 3)); setPicking(true) }
+  const elegir = () => { setCount(inicial()); setPicking(true) }
   function trasplantar() {
     const s = useStore.getState()
     if (abreSola(transplanteHowTo(c.substrate).id, s.guide, s.howtoSeen)) setShowHow(true)
@@ -152,7 +156,9 @@ export default function Germination() {
         ) : (
           <div className="glass rounded-[5px] p-5 text-center">
             <h2 className="display text-[1.1rem] font-bold">¿Cuántas brotaron?</h2>
-            <p className="text-[.74rem] mt-1 mb-3" style={{ color: 'var(--muted)' }}>No todas germinan; cuenta solo las que sacaron raíz.</p>
+            <p className="text-[.74rem] mt-1 mb-3" style={{ color: 'var(--muted)' }}>
+              No todas germinan; cuenta solo las que sacaron raíz.{todas && ' Trasplanta todas: aún no sabes cuáles son hembras. Si no caben, usa macetas chicas.'}
+            </p>
             <div className="flex items-center justify-center gap-6 my-1">
               <button className="step" onClick={() => setCount((v) => Math.max(0, v - 1))}>–</button>
               <div className="display font-bold text-[2.6rem] leading-none" style={{ color: count === 0 ? 'var(--warn)' : 'var(--text)' }}>{count}</div>

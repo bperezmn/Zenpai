@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import { stageAt, stageLabel, fmtHour, preloadIntro, harvestEta, autoDaysOf, autoFlowerDayOf, type Substrate, type SeedType, type PotType, type TierraAbonada } from '../lib'
+import { stageAt, stageLabel, fmtHour, preloadIntro, harvestEta, autoDaysOf, autoFlowerDayOf, type Substrate, type SeedType, type SeedSex, type PotType, type TierraAbonada } from '../lib'
 import { lineaPorId, nutrientesPara, OTRA_MARCA } from '../data/nutrientes'
 import { fuerzaAbono } from '../mentor'
+import { SEXO_PREGUNTA, SEXO_OPCIONES, SEXO_AYUDA, sexoEfecto, semillasSugeridas, MAX_SEMILLAS } from '../data/floracion'
 import NutrientesPicker from './NutrientesPicker'
 
 const SIZES = [
@@ -69,6 +70,10 @@ export default function ConfigScreen() {
   // las fotos de la puerta (según macetas y sustrato) se descargan mientras rellena el alta
   useEffect(() => { preloadIntro(plants, sub) }, [plants, sub])
   const [seedType, setSeedType] = useState<SeedType>('foto')
+  // ¿feminizadas, regulares o no sé? "No sé" es lo seguro (te avisamos de mirar los nudos)
+  const [seedSex, setSeedSex] = useState<SeedSex>('nose')
+  // semillas a germinar: null = una por planta. Con regulares se sugiere el doble
+  const [seeds, setSeeds] = useState<number | null>(null)
   const [potL, setPotL] = useState(11)
   const [potType, setPotType] = useState<PotType>('tela')
   const [nut, setNut] = useState<string | null>(null)
@@ -85,6 +90,15 @@ export default function ConfigScreen() {
 
   const existing = mode === 'planta'
   const last = step === PASOS.length - 1
+  // las semillas que van al agua (con una planta que ya crece, las plantas)
+  const nSemillas = !existing && seedSex !== 'fem' ? Math.min(MAX_SEMILLAS, seeds ?? plants) : plants
+  const opcionesSemillas = semillasSugeridas(seedSex, plants).filter((n, i, all) => n <= MAX_SEMILLAS && all.indexOf(n) === i)
+  function elegirSexo(sx: SeedSex) {
+    setSeedSex(sx)
+    // regulares: al menos el doble; feminizadas: una por planta
+    if (sx === 'regular') setSeeds(Math.min(MAX_SEMILLAS, plants * 2))
+    else if (sx === 'fem' || (seeds != null && !semillasSugeridas(sx, plants).includes(seeds))) setSeeds(null)
+  }
   // vista previa honesta de dónde aterrizará la carpa al registrar
   const prevDay = weeksAgo * 7
   const prevGerm = Date.now() - prevDay * 86400000
@@ -119,7 +133,7 @@ export default function ConfigScreen() {
 
   function submit() {
     const base = {
-      grow: name, plants, substrate: sub, potL, potType, seedType, nutrientesId: nut, tierraAbonada: abonada, lightOnHour: lightOn, hasController: ctrl, tentCm,
+      grow: name, plants: nSemillas, substrate: sub, potL, potType, seedType, seedSex, nutrientesId: nut, tierraAbonada: abonada, lightOnHour: lightOn, hasController: ctrl, tentCm,
       strain: strain.trim() || null, breeder: breeder.trim() || null,
       flowerWeeks: auto ? null : flowerWeeks, autoWeeks: auto ? autoWeeks : null,
     }
@@ -161,7 +175,7 @@ export default function ConfigScreen() {
             {help('Define cuántas plantas caben.')}
             <div className="space-y-[7px]">
               {SIZES.map((s) => (
-                <button key={s.side} onClick={() => { setPlants(s.plants); setTentCm(s.side) }} className={`size ${tentCm === s.side ? 'on' : ''}`}>
+                <button key={s.side} onClick={() => { setPlants(s.plants); setTentCm(s.side); setSeeds(seedSex === 'regular' ? Math.min(MAX_SEMILLAS, s.plants * 2) : null) }} className={`size ${tentCm === s.side ? 'on' : ''}`}>
                   <span>{s.cm}</span><span className="cap">{s.cap}</span>
                 </button>
               ))}
@@ -236,6 +250,27 @@ export default function ConfigScreen() {
                 ? 'Florece cuando tú pasas la luz a 12 h de luz y 12 de oscuridad (12/12). Mira el paquete: si dice Auto o Autofloreciente, es auto.'
                 : `Florece sola hacia el día ${autoFlowerDayOf({ autoWeeks })}, sin cambiar la luz: 18 h todo el ciclo. Ciclo corto, unos ${autoDaysOf({ autoWeeks })} días en total.`}
             </p>
+
+            {/* feminizadas o regulares: con regulares, la mitad son machos (se buscan a tiempo) */}
+            <p className="text-[.9rem] font-semibold mt-5 mb-1">{SEXO_PREGUNTA}</p>
+            {help(SEXO_AYUDA)}
+            <div className="flex gap-[7px]">
+              {SEXO_OPCIONES.map((o) => (
+                <button key={o.id} onClick={() => elegirSexo(o.id)} className={`sub ${seedSex === o.id ? 'on' : ''}`}>{o.label}</button>
+              ))}
+            </div>
+            <p className="text-[.78rem] mt-2" style={{ color: 'var(--muted)' }}>{sexoEfecto(seedSex, !existing)}</p>
+            {!existing && seedSex !== 'fem' && (
+              <>
+                <label className="lbl mt-4 block">Semillas a germinar</label>
+                {help(`Caben ${plants} ${plants === 1 ? 'planta' : 'plantas'}. ${seedSex === 'regular' ? `Para ${plants}, germina ${plants * 2} o ${plants * 2 + 1}.` : 'Una o dos de más, por si acaso.'}`)}
+                <div className="flex gap-[7px]">
+                  {opcionesSemillas.map((n) => (
+                    <button key={n} onClick={() => setSeeds(n)} className={`sub ${nSemillas === n ? 'on' : ''}`}>{n}</button>
+                  ))}
+                </div>
+              </>
+            )}
 
             <label className="lbl mt-4 block" htmlFor="cfg-strain">Variedad</label>
             <input id="cfg-strain" className="inp mb-3" value={strain} maxLength={40} placeholder="Ej. Northern Lights" onChange={(e) => setStrain(e.target.value)} />
@@ -320,7 +355,8 @@ export default function ConfigScreen() {
               <div className="label mb-2">Resumen</div>
               <div className="text-[.8rem] leading-relaxed" style={{ color: 'var(--muted)' }}>
                 {name || 'Carpa'}{strain.trim() ? ` · ${strain.trim()}` : ''} · {plants} {plants === 1 ? 'planta' : 'plantas'} · maceta de {POT_TYPES.find((t) => t.id === potType)!.label.toLowerCase()} de {potL} L · {SUBS.find((s) => s.id === sub)!.label.toLowerCase()}{sub === 'tierra' ? (abonada === 'si' ? ' abonada' : abonada === 'no' ? ' sin abono' : ' quizá abonada') : ''} · {abonoTxt} · luz de {fmtHour(lightOn)} a {fmtHour((lightOn + luzH) % 24)}{ctrl ? ' con controlador' : ''}.
-                {existing ? ` Tu carpa abrirá en el día ${prevDay} aproximadamente, en ${stageLabel[prevStage].toLowerCase()}.` : ` Pondremos ${plants} ${plants === 1 ? 'semilla' : 'semillas'} a germinar en agua.`}
+                {seedSex === 'fem' ? ' Semillas feminizadas.' : seedSex === 'regular' ? ' Semillas regulares: te avisamos cuándo buscar machos.' : ' Sin saber si son feminizadas: te avisamos cuándo buscar machos, por si acaso.'}
+                {existing ? ` Tu carpa abrirá en el día ${prevDay} aproximadamente, en ${stageLabel[prevStage].toLowerCase()}.` : ` Pondremos ${nSemillas} ${nSemillas === 1 ? 'semilla' : 'semillas'} a germinar en agua.`}
               </div>
             </div>
           </>
@@ -336,12 +372,12 @@ export default function ConfigScreen() {
 
       <style>{`
         .back{position:absolute;left:16px;top:52px;z-index:10;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.28);border-radius:5px;background:#000;color:#fff;cursor:pointer}
-        .lbl{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);display:block;margin-bottom:6px}
+        .lbl{font-size:.8rem;font-weight:500;color:var(--muted);display:block;margin-bottom:6px}
         .inp{background:transparent;border:1px solid rgba(255,255,255,.28);border-radius:5px;padding:.7rem .8rem;color:var(--text);width:100%;font-size:1rem;font-family:'Instrument Sans',system-ui,sans-serif}
         .inp:focus{outline:none;border-color:#fff}
         .size{display:flex;align-items:center;justify-content:space-between;width:100%;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:.75rem .9rem;cursor:pointer;color:var(--text);font-weight:500;font-size:.9rem;font-family:'Instrument Sans',system-ui,sans-serif;transition:.15s}
         .size.on{border-color:#fff;background:rgba(255,255,255,.06)}
-        .size .cap{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+        .size .cap{font-size:.8rem;font-weight:500;color:var(--muted);}
         .size.on .cap{color:#fff}
         .sub{flex:1;min-height:44px;text-align:center;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:.65rem .3rem;cursor:pointer;color:var(--muted);font-weight:500;font-size:.82rem;font-family:'Instrument Sans',system-ui,sans-serif;transition:.15s}
         .sub.on{border-color:#fff;color:#fff;background:rgba(255,255,255,.06)}

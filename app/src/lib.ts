@@ -6,6 +6,9 @@ export type Training = 'none' | 'lst' | 'lollipop' | 'apical'
 export type PotType = 'tela' | 'plastico'   // la de tela seca más rápido
 export type Guide = 'novato' | 'medio' | 'avanzado'   // nivel de experiencia (se elige al crear el cultivo)
 export type SeedType = 'foto' | 'auto'                // fotoperiódica (12/12 la dispara el usuario) o autofloreciente
+// ¿feminizadas (casi todas hembra), regulares (la mitad macho) o no sabe? "No sé" se trata como
+// regulares: te avisamos de mirar los nudos por si acaso (es lo seguro)
+export type SeedSex = 'fem' | 'regular' | 'nose'
 // ¿la tierra del saco ya trae abono? "No sé" (nose) se trata como abonada: es lo seguro
 export type TierraAbonada = 'si' | 'no' | 'nose'
 
@@ -25,6 +28,7 @@ export interface Cultivo {
   potType: PotType            // tela seca ~20 % más rápido que plástico (afecta la sed)
   substrate: Substrate
   seedType: SeedType
+  seedSex: SeedSex            // feminizadas, regulares o no sé: con regulares o no sé, se buscan machos
   soakTs: number | null       // cuándo se pusieron las semillas en remojo (Germinar)
   germTs: number | null       // null mientras está EN REMOJO; se fija al transplantar = día 0 del cultivo
   flowerTs: number | null     // fotoperiódicas: cuándo el usuario pasó la luz a 12/12 (dispara la flor)
@@ -78,7 +82,7 @@ export interface Cultivo {
 }
 
 export const emptyCultivo: Cultivo = {
-  id: '', grow: 'Carpa A', plants: 3, pots: 3, potL: 11, potType: 'tela', substrate: 'tierra', seedType: 'foto',
+  id: '', grow: 'Carpa A', plants: 3, pots: 3, potL: 11, potType: 'tela', substrate: 'tierra', seedType: 'foto', seedSex: 'nose',
   lightOnHour: 6, lightHours: null, hasController: false, lightOverrideUntil: null,
   strain: null, breeder: null, flowerWeeks: null, autoWeeks: null, tentCm: null, equipment: {},
   soakTs: null, germTs: null, flowerTs: null, harvestedTs: null, finishedTs: null, dryWeight: null,
@@ -333,7 +337,13 @@ export function fmtWhen(ts: number): string {
 // 'sed' queda para bitácoras viejas (antes la sed salía del reloj); ahora las hojas caídas las
 // anota el usuario ('caida'). 'revision' = miró la maceta y aún pesaba (o el depósito, y estaba bien).
 export type EventType = 'creado' | 'sembrado' | 'transplante' | 'riego' | 'sed' | 'entrenamiento' | 'floracion' | 'cosecha' | 'terminado' | 'nota' | 'medicion' | 'foto' | 'defoliacion' | 'diagnostico'
-  | 'revision' | 'caida' | 'deposito' | 'solucion'
+  | 'revision' | 'caida' | 'deposito' | 'solucion' | 'inspeccion' | 'sintoma'
+  | 'sexado' | 'copa' | 'luznoche'
+// «¿Qué ves?»: lo que se revisó de cerca (la tarea semanal del plan)
+export type ZonaRevision = 'hojas' | 'cogollos'
+// floración segura: lo que se vio al mirar los nudos (semillas regulares o «no sé»).
+// hembras = ya se sabe, todas hembra (se acaba la tarea); macho = quitó uno; duda = aún no se sabe
+export type Sexado = 'hembras' | 'macho' | 'duda'
 export interface GrowEvent {
   id?: number
   growId: string
@@ -341,9 +351,11 @@ export interface GrowEvent {
   day: number         // día del cultivo en ese momento
   type: EventType
   note?: string
-  photoId?: number    // eventos 'foto' y 'diagnostico': id del blob en la tabla photos
+  photoId?: number    // eventos 'foto', 'diagnostico' y 'sintoma': id del blob en la tabla photos
   metric?: MetricKey  // eventos 'medicion': qué se midió…
   value?: number      // …y el valor numérico (para las gráficas; los viejos solo traen el texto)
+  zona?: ZonaRevision // eventos 'inspeccion': qué se revisó (debajo de las hojas o los cogollos)
+  sexo?: Sexado       // eventos 'sexado': qué se vio en los nudos
 }
 export const EVENT_META: Record<EventType, { icon: string; label: string }> = {
   creado: { icon: '', label: 'Cultivo creado'},
@@ -364,6 +376,11 @@ export const EVENT_META: Record<EventType, { icon: string; label: string }> = {
   caida: { icon: '', label: 'Hojas caídas' },
   deposito: { icon: '', label: 'Depósito rellenado' },
   solucion: { icon: '', label: 'Solución cambiada' },
+  inspeccion: { icon: '', label: 'Revisión de plagas y moho' },
+  sintoma: { icon: '', label: 'Síntoma' },
+  sexado: { icon: '', label: 'Revisión de los nudos' },
+  copa: { icon: '', label: 'Distancia de la luz' },
+  luznoche: { icon: '', label: 'Luz de noche' },
 }
 
 // ===== legal: control de edad + consentimiento (versionado para re-consentir si cambian términos) =====
@@ -371,15 +388,18 @@ export const CONSENT_VERSION = 1
 
 // ===== imágenes de la carpa: el set fotorrealista de Bruno (2026-09-23) =====
 // Todas las fotos comparten cámara, encuadre, luz y carpa (1493×2000, 3:4) y viven en assets/carpa/:
-//   ciclo/ciclo-dNNN  19 fotos de UNA maceta en tierra: la planta crece foto a foto (día de referencia NNN)
+//   ciclo/            UNA maceta en tierra, carpa nueva (dic. 2026): la planta crece foto a foto. ciclo-dNNN sin
+//                     poda (una cola al centro), apical-dNNN (dos colas), lst-dNNN (amarres, copa pareja); d000 vacía.
+//                     Su noche (noche/noche-ciclo|apical|lst-dNNN) y su puerta (frente/puerta-*) usan el mismo encuadre
 //   frente/           puertas, vacía, sed, coco, hidro, entrenamiento y 2–3 macetas por etapa
 //   noche/            luz apagada por etapa y nº de macetas
 //   top/              vista desde arriba por etapa, luz (día/noche/frío/calor) y macetas
 // El arte anterior quedó archivado en app/_assets_arte_ia/.
 // Rutas relativas a la base del deploy (BASE_URL termina en '/'): así la app funciona igual en raíz
 // (localhost) que bajo subcarpeta (GitHub Pages). ?v=N obliga al teléfono a pedir la foto de nuevo.
-const IMG_V = '?v=6'
+const IMG_V = '?v=7'
 const A = (name: string) => `${import.meta.env.BASE_URL}assets/${name}.webp${IMG_V}`
+export const carpaImg = (path: string) => C(path)
 const C = (path: string) => `${import.meta.env.BASE_URL}assets/carpa/${path}.webp${IMG_V}`
 export const FOTO_W = 1493
 export const FOTO_H = 2000
@@ -431,11 +451,21 @@ const potsOf = (c: Pick<Cultivo, 'pots'>) => Math.min(Math.max(c.pots, 1), 3)
 // 12/12 en el 42, 60 días de flor). Para colocar a TU planta se usa su propio calendario:
 // dentro de plántula, la fracción de la etapa; en vegetativo, los días desde que empezó (su
 // duración la decide el usuario); en flor, la fracción de SU floración (semanas de la variedad).
-const CICLO_PLANTULA = [3, 6, 9, 13]                    // fracción de 18 días
-const CICLO_VEG = [[0, 18], [4, 22], [7, 25], [12, 30], [17, 35], [23, 41]] as const   // [días en veg, foto]
-const CICLO_FLOR = [48, 56, 63, 70, 77, 84, 91]           // fracción de 60 días desde el 12/12 del día 42
-export const CICLO_DIAS = [...CICLO_PLANTULA, ...CICLO_VEG.map(([, f]) => f), ...CICLO_FLOR, 98, 103]
-const cicloImg = (d: number) => C(`ciclo/ciclo-d${String(d).padStart(3, '0')}`)
+const CICLO_PLANTULA = [3, 7, 10, 14]                   // fracción de 18 días
+const CICLO_VEG = [[0, 21], [6, 26], [11, 31], [16, 36], [22, 42]] as const   // [días en veg, foto]
+const CICLO_FLOR = [47, 52, 57, 63, 73, 78, 84, 91, 95]   // fracción de 60 días desde el 12/12 del día 42
+const cicloImg = (d: number, set: 'ciclo' | 'apical' | 'lst' = 'ciclo') => C(`ciclo/${set}-d${String(d).padStart(3, '0')}`)
+// la carpa nueva existe para una maceta en tierra; el resto sigue con el set anterior
+export const carpaNueva = (c: Pick<Cultivo, 'pots' | 'substrate'>) => potsOf(c) === 1 && c.substrate === 'tierra'
+// apical y LST tienen su propia planta desde el día 26 hasta el secado; antes, las tres son iguales.
+// Con la técnica ya aplicada se ve desde el primer día de vegetativo (nunca antes de la 26).
+// Lollipop, defoliación y hojas caídas aún no tienen foto en la carpa nueva: se ve la planta de su día.
+function cicloFoto(c: Cultivo): string {
+  const d = cicloDia(c)
+  const set = c.training === 'apical' || c.training === 'lst' ? c.training : 'ciclo'
+  if (set === 'ciclo' || c.stage === 'plantula') return cicloImg(d)
+  return cicloImg(Math.max(d, 26), set)
+}
 export type CicloInput = Pick<Cultivo, 'day' | 'stage' | 'seedType' | 'flowerTs' | 'germTs' | 'flowerWeeks' | 'autoWeeks'>
 // día del cultivo en que empieza el vegetativo / la floración, y cuántos días dura la flor
 // (de su inicio a la cosecha estimada: la misma cuenta que harvestEta). También los usa el plan
@@ -496,8 +526,10 @@ function dayImg(c: Cultivo): string {
   const s = c.stage
   const p = potsOf(c)
   const caidas = isDrooping(c)
-  if (s === 'secando') return cicloImg(103)
-  if (s === 'vacia' || s === 'germinacion' || s === 'remojo') return C(p === 1 ? 'frente/carpa-vacia' : `frente/vacia-${p}p`)
+  const vacia = s === 'vacia' || s === 'germinacion' || s === 'remojo'
+  if (carpaNueva(c)) return vacia ? cicloImg(0) : cicloFoto(c)
+  if (s === 'secando') return C('frente/secado')
+  if (vacia) return C(p === 1 ? 'frente/carpa-vacia' : `frente/vacia-${p}p`)
   const growing = s === 'plantula' || s === 'veg' || s === 'flor'
   // 2–3 macetas: el mismo orden de prioridades con sus propias fotos (la sed solo se ve en vegetativo)
   if (p > 1) {
@@ -520,25 +552,13 @@ function dayImg(c: Cultivo): string {
     }
     return C(`frente/${s}-${p}p`)
   }
-  if (c.substrate !== 'tierra') {
-    const sub = c.substrate
-    if (esBrote(c)) return C(`frente/${sub}-brote-1p`)
-    if (caidas && s === 'veg') return C(`frente/${sub}-sed-1p`)
-    if (growing) return C(`frente/${sub}-${s}-1p`)
-    // cosecha: el cubo de hidro se queda (con la planta en flor); en coco manda la planta madura
-    return sub === 'hidro' ? C('frente/hidro-flor-1p') : cicloImg(98)
-  }
-  // un brote caído no se ve distinto: la foto del ciclo sirve igual
-  if (caidas && growing && !esBrote(c)) return C(`frente/sed-${s}-1p`)
-  if (s === 'veg') {
-    if (isDefoliated(c)) return C('frente/veg-defoliada')
-    if (c.training !== 'none') return C(`frente/veg-${c.training}`)
-  }
-  if (s === 'flor') {
-    if (isDefoliated(c)) return C('frente/flor-defoliada')
-    if (c.training === 'lst') return C('frente/flor-lst')
-  }
-  return cicloImg(cicloDia(c))
+  // una maceta en coco o hidro
+  const sub = c.substrate
+  if (esBrote(c)) return C(`frente/${sub}-brote-1p`)
+  if (caidas && s === 'veg') return C(`frente/${sub}-sed-1p`)
+  if (growing) return C(`frente/${sub}-${s}-1p`)
+  // cosecha: el cubo de hidro se queda (con la planta en flor); en coco manda la planta madura
+  return C(sub === 'hidro' ? 'frente/hidro-flor-1p' : 'frente/cosecha-1p')
 }
 
 // imagen frontal: remojo = el vaso de agua; noche = luz apagada; si no, la foto de día
@@ -554,14 +574,10 @@ export function frontImg(c: Cultivo, view: 'front' | 'cenital', state: SceneStat
 // la planta no puede cambiar de tamaño al apagar la luz.
 export function nightImg(c: Cultivo): string {
   const s = c.stage
-  if (s === 'secando') return cicloImg(103)
-  const ciclo = dayImg(c).match(/ciclo\/ciclo-d(\d{3})/)
-  if (ciclo) return C(`noche/noche-ciclo-d${ciclo[1]}`)
-  // brotes: con una maceta, la noche del brote del ciclo; con 2–3, la suya
-  if (esBrote(c)) {
-    const p = potsOf(c)
-    return p === 1 ? C(`noche/noche-ciclo-d${String(cicloDia(c)).padStart(3, '0')}`) : C(`noche/noche-brote-${p}p`)
-  }
+  if (s === 'secando') return dayImg(c)
+  const ciclo = dayImg(c).match(/ciclo\/(\w+-d\d{3})/)
+  if (ciclo) return C(`noche/noche-${ciclo[1]}`)
+  if (esBrote(c)) return C(`noche/noche-brote-${potsOf(c)}p`)
   const key = s === 'vacia' || s === 'germinacion' || s === 'remojo' ? 'vacia' : s
   return C(`noche/noche-${key}-${potsOf(c)}p`)
 }
@@ -573,15 +589,15 @@ export function ajarImg(c: Pick<Cultivo, 'stage' | 'pots' | 'substrate'>): strin
   if (c.substrate !== 'tierra') return null
   const key = c.stage === 'flor' || c.stage === 'cosecha' || c.stage === 'secando' ? 'flor' : c.stage === 'veg' ? 'veg' : 'vacia'
   const p = potsOf(c)
-  return C(p === 1 ? `frente/ajar-${key}` : `frente/ajar-${key}-${p}p`)
+  return C(p === 1 ? `frente/puerta-${key}` : `frente/ajar-${key}-${p}p`)
 }
 
-export const closedImg = C('frente/carpa-cerrada')
+export const closedImg = (c: Pick<Cultivo, 'pots' | 'substrate'>) => C(carpaNueva(c) ? 'frente/puerta-cerrada' : 'frente/carpa-cerrada')
 
 // las fotos de la puerta se piden mientras el usuario rellena el alta o espera la germinación,
 // así la apertura de la carpa ya las tiene en caché cuando toca reproducirla
 export function preloadIntro(pots: number, substrate: Substrate, stages: Stage[] = ['plantula', 'veg', 'flor']) {
-  const urls = [closedImg, ...stages.map((stage) => ajarImg({ stage, pots, substrate }))]
+  const urls = [closedImg({ pots, substrate }), ...stages.map((stage) => ajarImg({ stage, pots, substrate }))]
   urls.forEach((u) => { if (u) { const i = new Image(); i.src = u } })
 }
 
@@ -645,7 +661,7 @@ export function statusText(c: Cultivo, view: 'front' | 'cenital'): string {
 
 // preload selectivo: solo lo que se va a ver ahora (no las 152 imágenes)
 export function preloadFor(c: Cultivo, state: SceneState = 'dia') {
-  const urls = new Set<string | null>([closedImg, ajarImg(c), frontImg(c, 'front', 'dia'), nightImg(c), frontImg(c, 'front', state), topImg(c, state)])
+  const urls = new Set<string | null>([closedImg(c), ajarImg(c), frontImg(c, 'front', 'dia'), nightImg(c), frontImg(c, 'front', state), topImg(c, state)])
   urls.forEach((u) => { if (u) { const i = new Image(); i.src = u } })
 }
 

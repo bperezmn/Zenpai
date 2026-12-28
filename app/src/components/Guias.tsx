@@ -4,6 +4,8 @@ import { stageLabel, type Cultivo, type Stage } from '../lib'
 import { guiasPara, type Guia, type HowToDef } from '../howtos'
 import { useBackClose } from '../useBackClose'
 import HowTo from './HowTo'
+import QueVes from './QueVes'
+import { IconoQueVes } from './SintomaIcono'
 
 // el orden del ciclo: agrupa la lista y decide qué viene después (germinación = datos viejos, plántula)
 const ORDEN: Stage[] = ['remojo', 'plantula', 'veg', 'flor', 'cosecha', 'secando']
@@ -14,8 +16,9 @@ const grupoDe = (s: Stage) => GRUPO[s] ?? stageLabel[s]
 // Las guías, ordenadas como el cultivo. Con cultivo: arriba «Ahora» (las de su etapa), luego
 // «Próximo» (la siguiente etapa que tiene guías) y el resto plegado por etapas; solo las de su
 // semilla, su sustrato y tu nivel, pero todas se abren. Sin cultivo (Mis cultivos): todas las
-// versiones, por etapa. Todas son gratis.
-export function GuiasLista({ c, onOpen }: { c: Cultivo | null; onOpen: (g: Guia) => void }) {
+// versiones, por etapa. Todas son gratis. Arriba de todo, «¿Qué ves?» (si algo se ve raro), si
+// quien la usa sabe abrirla.
+export function GuiasLista({ c, onOpen, onQueVes }: { c: Cultivo | null; onOpen: (g: Guia) => void; onQueVes?: () => void }) {
   const guide = useStore((s) => s.guide)
   const seen = useStore((s) => s.howtoSeen)
   const todas = guiasPara(guide, c)
@@ -30,6 +33,11 @@ export function GuiasLista({ c, onOpen }: { c: Cultivo | null; onOpen: (g: Guia)
 
   return (
     <div className="space-y-4">
+      {onQueVes && (
+        <Seccion titulo="Problemas" nota="Hojas, plagas y moho">
+          <FilaQueVes onOpen={onQueVes} />
+        </Seccion>
+      )}
       {ahora.length > 0 && c && (
         <Seccion titulo="Ahora" nota={c.stage === 'remojo' ? stageLabel[c.stage] : `${stageLabel[c.stage]} · día ${c.day}`}>{ahora.map(fila)}</Seccion>
       )}
@@ -99,12 +107,30 @@ function Fila({ g, sub, tag, vista, onOpen }: { g: Guia; sub: Cultivo['substrate
   )
 }
 
+// «¿Qué ves?» en la lista: la misma fila que una guía, con su dibujo en vez de foto
+function FilaQueVes({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button onClick={onOpen} className="w-full flex items-center gap-3 px-2.5 py-2 text-left"
+      style={{ borderRadius: 5, border: '1px solid rgba(255,255,255,.14)', background: 'rgba(255,255,255,.02)', color: 'inherit', cursor: 'pointer' }}>
+      <span className="w-12 h-12 flex-none flex items-center justify-center" style={{ borderRadius: 5, background: '#0b0c0f', color: '#fff' }}>
+        <IconoQueVes size={32} />
+      </span>
+      <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+        <span className="text-[.9rem] font-semibold leading-tight">¿Qué ves?</span>
+        <span className="text-[.78rem] leading-snug" style={{ color: 'var(--muted)' }}>Hojas amarillas, plagas, moho o plátanos: qué es y qué hacer hoy.</span>
+      </span>
+    </button>
+  )
+}
+
 // La lista en su propia hoja (Mis cultivos, sin cultivo; la germinación, con el cultivo en remojo).
 // Abrir una guía desde aquí solo la enseña: «Entendido», nada se anota. Gestiona su «atrás».
 export default function GuiasSheet({ c, onClose }: { c: Cultivo | null; onClose: () => void }) {
   useBackClose(true, onClose)
   const [abierta, setAbierta] = useState<HowToDef | null>(null)
   useBackClose(!!abierta, () => setAbierta(null))
+  const [queVes, setQueVes] = useState(false)
+  useBackClose(queVes, () => setQueVes(false))
   return (
     <div className="absolute inset-0 z-50" onClick={onClose}>
       <div className="absolute inset-0" style={{ background: 'rgba(3,6,9,.55)', backdropFilter: 'blur(2px)' }} />
@@ -116,13 +142,19 @@ export default function GuiasSheet({ c, onClose }: { c: Cultivo | null; onClose:
           <button onClick={onClose} className="h-11 px-1 text-[.82rem] font-semibold" style={{ background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer' }}>Cerrar</button>
         </div>
         <div className="overflow-y-auto -mx-1 px-1">
-          <GuiasLista c={c} onOpen={(g) => setAbierta(g.def(c?.substrate ?? null))} />
+          <GuiasLista c={c} onOpen={(g) => setAbierta(g.def(c?.substrate ?? null))} onQueVes={() => setQueVes(true)} />
         </div>
       </div>
       {/* los toques de la guía no suben al fondo de la hoja, que la cerraría */}
       {abierta && (
         <div onClick={(e) => e.stopPropagation()}>
           <HowTo def={abierta} onClose={() => setAbierta(null)} />
+        </div>
+      )}
+      {/* aquí no hay carpa abierta: ¿Qué ves? solo se lee (sin botones a la app) */}
+      {queVes && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <QueVes c={c} onClose={() => setQueVes(false)} />
         </div>
       )}
       <style>{`@keyframes sheetUp{from{transform:translateY(100%)}to{transform:translateY(0)}}`}</style>

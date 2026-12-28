@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Status } from '../mentor'
 import type { HowToId } from '../howtos'
 
@@ -43,6 +43,38 @@ export default function Consejo({ tono = 'info', titulo, children, accion, howto
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// El mismo consejo en una línea que se abre (la hoja Hoy). Los avisos empiezan abiertos.
+export function Plegable({ tono = 'info', titulo, children, accion, howto, onHowto }: {
+  tono?: Tono; titulo: string; children: ReactNode
+  accion?: { label: string; onClick: () => void }
+  howto?: HowToId; onHowto?: (id: HowToId) => void
+}) {
+  const [abierto, setAbierto] = useState(tono !== 'info')
+  const verComo = howto && onHowto ? () => onHowto(howto) : null
+  return (
+    <div className="hair">
+      <button onClick={() => setAbierto(!abierto)} aria-expanded={abierto} className="w-full flex items-center gap-3 text-left"
+        style={{ minHeight: 52, background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}>
+        {tono !== 'info' && <span className="w-1.5 h-1.5 rounded-full flex-none" style={{ background: TONO[tono].dot }} />}
+        <span className="flex-1 min-w-0 text-[.95rem] font-medium leading-snug py-2">{titulo}</span>
+        <svg className="flex-none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+          style={{ transform: abierto ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {abierto && (
+        <div className="pb-4 entra">
+          <div className="text-[.88rem] leading-relaxed" style={{ color: 'var(--muted)' }}>{children}</div>
+          {(accion || verComo) && (
+            <div className="flex gap-2 mt-3">
+              {verComo && <button onClick={verComo} className="flex-1 h-11 text-[.86rem] font-semibold" style={BTN}>Ver cómo</button>}
+              {accion && <button onClick={accion.onClick} className="flex-1 h-11 text-[.86rem] font-semibold" style={BTN}>{accion.label}</button>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

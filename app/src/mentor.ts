@@ -4,6 +4,7 @@ import { GUARD_HOURS, stageAt, lightHoursFor, autoFlowerDayOf, ventanaApicalAuto
   checkDue, checkIntervalH, learnedIntervalH, droopPending, solutionLate, vegStartOf, flipDayOf, harvestEta, whenText, rampaRiego, revisaConDedo, dedoCm } from './lib'
 import { lineaPorId, faseActual, enLavado, OTRA_MARCA, LAVADO_DIAS, type LineaNutrientes, type FaseDosis } from './data/nutrientes'
 import type { HowToId } from './howtos'
+import { SIN_TEMPORIZADOR } from './data/floracion'
 
 // nivel de experiencia (creciente): novato → medio → avanzado
 export const LEVELS: Guide[] = ['novato', 'medio', 'avanzado']
@@ -534,6 +535,15 @@ export function mentorAdvice(c: Cultivo, guide: Guide): Advice[] {
     out.push(h < 18
       ? { title: 'Autofloreciente', body: `${body} El horario que anotaste da ${h} h: cámbialo a 18 h, y también en tu temporizador si lo tienes.`, tone: 'warn', action: 'luz' }
       : { title: 'Autofloreciente', body })
+  }
+  // fotoperiódica en floración: su noche de 12 h seguidas se protege. Sin temporizador anotado,
+  // aviso (la floración depende de que se acuerde) y la tarjeta abre la hoja de Luz, donde se marca
+  if (c.stage === 'flor' && c.seedType === 'foto') {
+    const n = una(c)
+    const body = `${n ? 'Necesita' : 'Necesitan'} 12 h de oscuridad seguidas, siempre a la misma hora. Deja la carpa cerrada y riega, revisa y toma fotos en las horas de luz: de noche no se abre.`
+    out.push(c.hasController
+      ? { title: 'Protege la noche', body }
+      : { title: 'Protege la noche', body: `${body} ${SIN_TEMPORIZADOR} Si ya tienes uno, márcalo en Luz.`, tone: 'warn', action: 'luz' })
   }
   // RIEGO concreto: cuánto (según litros de maceta) y cuándo mirar.
   // Plántula: un vaso sin drenaje, aunque la maceta sea grande (sus raíces aún no llegan al resto).

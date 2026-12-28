@@ -130,7 +130,7 @@ export default function EquipoSheet({ onClose }: { onClose: () => void }) {
 
         <style>{`
           @keyframes sheetUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
-          .qlbl{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);display:block;margin-bottom:6px}
+          .qlbl{font-size:.8rem;font-weight:500;color:var(--muted);display:block;margin-bottom:6px}
           .qchip{flex:1;min-height:44px;text-align:center;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:.5rem .2rem;cursor:pointer;color:var(--muted);font-weight:500;font-size:.82rem;font-family:'Instrument Sans',system-ui,sans-serif;white-space:nowrap;transition:.15s}
           .qchip.on{border-color:#fff;color:#fff;background:rgba(255,255,255,.06)}
           .qcat{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:.6rem .9rem;cursor:pointer;color:#fff;font-family:'Instrument Sans',system-ui,sans-serif;transition:.15s}

@@ -1,12 +1,15 @@
 // ===== plan de la semana: hoy y los 6 días siguientes, con las tareas reales del cultivo =====
 // Nada de relleno: cada tarea sale del estado del cultivo (revisiones, abono, lecturas, fotos, fechas).
 // El calendario nunca manda regar: dice cuándo revisar la maceta, y la maceta decide.
-import { nextCheckTs, checkIntervalH, nextSolutionTs, solutionLate, stageAt, harvestEta, revisaConDedo, dedoCm, DEFOLIATION_DAYS, type Cultivo, type EventType, type GrowEvent, type Guide } from './lib'
+import { nextCheckTs, checkIntervalH, nextSolutionTs, solutionLate, stageAt, harvestEta, revisaConDedo, dedoCm, DEFOLIATION_DAYS, type Cultivo, type EventType, type GrowEvent, type Guide, type ZonaRevision } from './lib'
 import { litrosRiego, semanaFlor, targetFor, fmtRange, canTrain, abonoDe, cuandoFlip, TRICOMAS } from './mentor'
 import { readingSeries } from './readings'
+import { necesitaSexado, intervaloSexado, sexadoUrgente, SEXADO, ESTIRON } from './data/floracion'
 
-// riego/abono = revisar la maceta (y regar si pesa poco); deposito/solucion = hidro
-export type PlanKind = 'riego' | 'abono' | 'deposito' | 'solucion' | 'ph' | 'flip' | 'foto' | 'defol' | 'tricomas'
+// riego/abono = revisar la maceta (y regar si pesa poco); deposito/solucion = hidro;
+// hojas/cogollos = revisar de cerca (plagas, moho, plátanos): abren «¿Qué ves?»;
+// sexado = mirar los nudos (semillas regulares o «no sé»); estiron = la luz en las semanas 1–3 de flor
+export type PlanKind = 'riego' | 'abono' | 'deposito' | 'solucion' | 'ph' | 'flip' | 'foto' | 'defol' | 'tricomas' | 'hojas' | 'cogollos' | 'sexado' | 'estiron'
 export interface PlanTask {
   id: string
   dayTs: number        // medianoche local del día de la tarea
@@ -18,7 +21,7 @@ export interface PlanTask {
 }
 
 const DAY = 86400000
-const ORDER: PlanKind[] = ['riego', 'abono', 'deposito', 'solucion', 'ph', 'flip', 'defol', 'tricomas', 'foto']
+const ORDER: PlanKind[] = ['riego', 'abono', 'deposito', 'solucion', 'ph', 'flip', 'sexado', 'estiron', 'defol', 'tricomas', 'cogollos', 'hojas', 'foto']
 export const DOW_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 export const DOW_LONG = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
@@ -49,6 +52,21 @@ export function weekPlan(c: Cultivo, events: GrowEvent[], now = Date.now(), guid
   const at = (i: number): Cultivo => { const day = c.day + i; return { ...c, day, stage: stageAt(c, day) } }
   const add = (i: number, kind: PlanKind, title: string, detail: string, done: boolean, important = false) => {
     week[i].tasks.push({ id: `${kind}-${days[i]}`, dayTs: days[i], kind, title, detail, done, ...(important && !done ? { important: true } : {}) })
+  }
+  // medianoche local del día de un instante
+  const startOf = (ts: number) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime() }
+  // tarea que se repite cada tantos días desde la última vez que se hizo (sus eventos), mientras
+  // dure su ventana: ivDe(i) = días entre una y otra el día i (null = fuera de la ventana). Lo de
+  // hoy la marca hecha; si hace más de su intervalo que no se hace, toca hoy.
+  const cadencia = (hechos: number[], ivDe: (i: number) => number | null, poner: (i: number, done: boolean) => void) => {
+    let ultimo = hechos.length ? startOf(Math.max(...hechos)) : null
+    const hoy = hechos.some((x) => x >= days[0])
+    for (let i = 0; i < 7; i++) {
+      const iv = ivDe(i)
+      if (iv == null) continue
+      if (i === 0 && hoy) { poner(0, true); continue }
+      if (ultimo == null || Math.round((days[i] - ultimo) / DAY) >= iv) { poner(i, false); ultimo = days[i] }
+    }
   }
 
   // ---- revisar la maceta (hidro: el depósito): desde la próxima revisión, repitiendo cada
@@ -143,6 +161,33 @@ export function weekPlan(c: Cultivo, events: GrowEvent[], now = Date.now(), guid
     }
   }
 
+  // ---- semillas regulares o «no sé»: mirar los nudos para sacar los machos a tiempo. Fotoperiódica:
+  // del día 28 al final del vegetativo cada 3–4 días y los primeros 21 días del 12/12 cada 2–3;
+  // auto: sus días 21–35 cada 2–3 (intervaloSexado). «No sé aún» y «Quité un macho» cuentan como
+  // mirada; «Es hembra» (todas) la termina ----
+  if (necesitaSexado(c)) {
+    const sx = events.filter((e) => e.type === 'sexado')
+    const fin = sx.find((e) => e.sexo === 'hembras')
+    if (fin) {
+      if (fin.ts >= days[0]) add(0, 'sexado', SEXADO.titulo, c.plants === 1 ? 'Anotado: es hembra' : 'Anotado: todas son hembras', true)
+    } else {
+      cadencia(sx.map((e) => e.ts), (i) => intervaloSexado(at(i)), (i, done) => {
+        const urgente = sexadoUrgente(at(i))
+        add(i, 'sexado', SEXADO.titulo, urgente
+          ? 'Cada 2–3 días, hasta que todas muestren pelitos o bolitas. Si ves un macho, sácalo el mismo día'
+          : 'Cada 3–4 días: busca pelitos blancos (hembra) o bolitas con rabito (macho) en los nudos de arriba',
+        done, urgente && i === 0)
+      })
+    }
+  }
+
+  // ---- estirón: en las semanas 1–3 de floración (fotoperiódicas y autos) la planta se estira;
+  // cada 3 días (a menudo coincide con mirar los nudos), la distancia de la copa a la lámpara ----
+  cadencia(events.filter((e) => e.type === 'copa').map((e) => e.ts), (i) => {
+    const s = semanaFlor(at(i))
+    return s != null && s <= 3 ? 3 : null
+  }, (i, done) => add(i, 'estiron', ESTIRON.titulo, ESTIRON.detalle, done))
+
   // ---- defoliación: una vez en la semana 3 de flor (nivel medio/avanzado, con la planta recuperada) ----
   // (autoflorecientes: igual de ligera o más, solo unas pocas hojas; se recuperan poco)
   if (!guide || canTrain(guide)) {
@@ -166,6 +211,34 @@ export function weekPlan(c: Cultivo, events: GrowEvent[], now = Date.now(), guid
         `${eta < days[0] ? 'La cosecha estimada ya llegó.' : `Cosecha estimada el ${fmtDay(eta)}.`} ${TRICOMAS}`, false)
     }
   }
+
+  // ---- revisar de cerca, el jueves (u hoy si ya pasó), si no se revisó en los 6 días previos ----
+  // Desde el vegetativo, debajo de 3 hojas (araña roja, trips); desde la semana 3 de floración,
+  // los plátanos entre los pelitos, y desde la 5 también dentro de los cogollos (moho gris).
+  // Abren «¿Qué ves?»; se dan por hechas con su «Todo bien» (evento 'inspeccion' de esa zona)
+  const jue = weekday(4)
+  const cj = at(jue)
+  const revisado = (zona: ZonaRevision) => events.filter((e) => e.type === 'inspeccion' && e.zona === zona).map((e) => e.ts)
+  const revisa = (zona: ZonaRevision, title: string, detail: string) => {
+    const ts = revisado(zona)
+    if (recent(ts, jue)) return
+    const doneToday = ts.some((x) => x >= days[0])
+    add(doneToday ? 0 : jue, zona, title, detail, doneToday)
+  }
+  if (cj.stage === 'veg' || cj.stage === 'flor' || cj.stage === 'cosecha') {
+    revisa('hojas', 'Revisa debajo de 3 hojas', 'Con lupa o el zoom del celular: puntitos, telarañas o rayas plateadas')
+  }
+  const sf = cj.stage === 'cosecha' ? 99 : semanaFlor(cj) ?? 0
+  // un susto con la noche (encendió la luz de noche en floración) adelanta los plátanos: se
+  // buscan 1–2 semanas después aunque aún no toque (cada jueves cae una vez en ese margen)
+  const susto = (cj.stage === 'flor' || cj.stage === 'cosecha') && events.some((e) => {
+    if (e.type !== 'luznoche') return false
+    const d = Math.round((days[jue] - startOf(e.ts)) / DAY)
+    return d >= 7 && d <= 14
+  })
+  if (sf >= 5) revisa('cogollos', 'Revisa los cogollos', 'Plátanos entre los pelitos y, por dentro de los cogollos gordos, nada gris, café ni blando')
+  else if (sf >= 3) revisa('cogollos', 'Busca plátanos', 'Con la luz encendida y lupa: plátanos chiquitos, amarillos o verde claro, entre los pelitos blancos')
+  else if (susto) revisa('cogollos', 'Busca plátanos', 'Hace 1–2 semanas encendiste la luz de noche: con lupa, plátanos chiquitos entre los pelitos blancos')
 
   // ---- foto semanal para el timelapse: el domingo, si no hubo foto en los 6 días previos ----
   const fotoTs = events.filter((e) => e.type === 'foto').map((e) => e.ts)

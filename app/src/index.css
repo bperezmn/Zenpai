@@ -3,14 +3,14 @@
 @tailwind utilities;
 
 /* Sistema visual "técnico" (2026-09-20): negro puro, blanco para lo importante, grises fríos,
-   UN azul para lo vivo / en rango, rojo solo en alertas. Etiquetas pequeñas en mayúsculas con
-   tracking en monoespaciada; esquinas de 5 px; sin vidrio, brillos ni degradados de color.
+   UN azul para lo vivo / en rango, rojo solo en alertas. Etiquetas en minúsculas y texto normal
+   (dic. 2026: fuera las mayúsculas monoespaciadas; menos cajas, más aire); esquinas de 5 px; sin vidrio, brillos ni degradados de color.
    --acc/--acc2 se conservan por compatibilidad: ambos blancos, así los antiguos degradados
    quedan como botones blancos con texto negro. */
 :root {
   --text: #ffffff;
   --muted: #b6bac2;
-  --faint: #6b6e79;
+  --faint: #83868f;   /* 5.8:1 sobre negro: se lee al sol */
   --acc: #ffffff;
   --acc2: #ffffff;
   --blue: #1f73b7;
@@ -36,11 +36,23 @@ body {
 }
 .display { font-family: 'Sora', 'Instrument Sans', sans-serif; letter-spacing: -0.02em; }
 .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.label { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: .62rem; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); }
+.label { font-size: .8rem; font-weight: 500; color: var(--muted); }
 .grad-text { color: #fff; }
 
 /* fondo de escenario: negro puro, como una foto de producto */
 .stage { position: fixed; inset: 0; z-index: 0; background: #000; }
+
+/* hojas: panel liso, sin vidrio (la foto de atrás no compite con el texto) */
+.glass.rounded-t-3xl { background: #0c0d10; backdrop-filter: none; border-width: 1px 0 0; border-color: rgba(255,255,255,.1); }
+.hair { border-bottom: 1px solid rgba(255,255,255,.1); }
+.cta { width: 100%; height: 52px; border: 0; border-radius: 5px; background: #fff; color: #000; cursor: pointer;
+  font-family: 'Instrument Sans', system-ui, sans-serif; font-weight: 600; font-size: .95rem; transition: transform .12s ease, opacity .12s ease; }
+.cta:active { transform: scale(.985); opacity: .9; }
+.entra { animation: entra .45s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes entra { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+@keyframes trazo { to { stroke-dashoffset: 0 } }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .entra { animation: none } .cta { transition: none } }
 
 /* the "device" frame */
 .phone-wrap { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }

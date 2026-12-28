@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useStore, selectActive } from '../store'
-import type { Substrate, SeedType, PotType, TierraAbonada } from '../lib'
+import type { Substrate, SeedType, SeedSex, PotType, TierraAbonada } from '../lib'
 import NutrientesPicker from './NutrientesPicker'
 import EquipoSheet from './EquipoSheet'
 import { CATEGORIAS, nombreEquipo } from '../data/equipos'
 import { nutrientesPara } from '../data/nutrientes'
+import { SEXO_PREGUNTA, SEXO_OPCIONES, SEXO_AYUDA, sexoEfecto } from '../data/floracion'
 
 const SUBS: { id: Substrate; label: string }[] = [
   { id: 'tierra', label: 'Tierra'},
@@ -34,6 +35,8 @@ export default function EditGrow({ onClose }: { onClose: () => void }) {
   const [nut, setNut] = useState<string | null>(c.nutrientesId ?? null)
   const [abonada, setAbonada] = useState<TierraAbonada>(c.tierraAbonada ?? 'nose')
   const [seedType, setSeedType] = useState<SeedType>(c.seedType)
+  // feminizadas, regulares o no sé: se corrige siempre (con regulares o no sé, se buscan machos)
+  const [seedSex, setSeedSex] = useState<SeedSex>(c.seedSex ?? 'nose')
   // con la floración en marcha (12/12 anotado o auto ya en flor) el tipo ya no se toca:
   // cambiarlo reescribiría la historia del cultivo
   const seedEditable = !c.flowerTs && !c.harvestedTs && (c.stage === 'plantula' || c.stage === 'veg' || c.stage === 'remojo')
@@ -50,7 +53,7 @@ export default function EditGrow({ onClose }: { onClose: () => void }) {
 
   function save() {
     // el abono va con el resto de datos: un solo cambio (y una sola nota) aunque cambie el sustrato
-    updateGrow({ grow: name, potL, potType, substrate: sub, seedType, tierraAbonada: abonada, nutrientesId: nut })
+    updateGrow({ grow: name, potL, potType, substrate: sub, seedType, seedSex, tierraAbonada: abonada, nutrientesId: nut })
     setGenetics({ strain: strain.trim() || null, breeder: breeder.trim() || null, flowerWeeks, autoWeeks })
     onClose()
   }
@@ -120,6 +123,15 @@ export default function EditGrow({ onClose }: { onClose: () => void }) {
             </p>
           )}
 
+          <p className="text-[.86rem] font-semibold mt-4 mb-1">{SEXO_PREGUNTA}</p>
+          <p className="text-[.76rem] mb-2" style={{ color: 'var(--muted)' }}>{SEXO_AYUDA}</p>
+          <div className="flex gap-[7px] mb-2">
+            {SEXO_OPCIONES.map((o) => (
+              <button key={o.id} onClick={() => setSeedSex(o.id)} className={`echip ${seedSex === o.id ? 'on' : ''}`}>{o.label}</button>
+            ))}
+          </div>
+          <p className="text-[.76rem] mb-1" style={{ color: 'var(--muted)' }}>{sexoEfecto(seedSex, false)}</p>
+
           <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,.12)' }}>
             <h4 className="display font-semibold text-[.92rem] mb-3">Genética</h4>
             <label className="elbl" htmlFor="eg-strain">Variedad</label>
@@ -152,7 +164,7 @@ export default function EditGrow({ onClose }: { onClose: () => void }) {
 
         <style>{`
           @keyframes sheetUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
-          .elbl{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);display:block;margin-bottom:6px}
+          .elbl{font-size:.8rem;font-weight:500;color:var(--muted);display:block;margin-bottom:6px}
           .einp{background:transparent;border:1px solid rgba(255,255,255,.28);border-radius:5px;padding:.65rem .8rem;color:var(--text);width:100%;font-size:1rem;font-family:'Instrument Sans',system-ui,sans-serif}
           .einp:focus{outline:none;border-color:#fff}
           .echip{flex:1;min-height:44px;text-align:center;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:5px;padding:.6rem .3rem;cursor:pointer;color:var(--muted);font-weight:500;font-size:.82rem;font-family:'Instrument Sans',system-ui,sans-serif;transition:.15s}

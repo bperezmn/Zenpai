@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { PlanKind } from './plan'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import {
   dexieStorage, addEvent, addEventsBulk, listEvents, deleteEvents, deleteEvent, pruneEvents,
@@ -7,14 +8,15 @@ import {
 } from './db'
 import { cloudSignIn, cloudSignOut, cloudHasData, cloudPush, cloudPull } from './sync'
 import {
-  emptyCultivo, deriveLive, realDay, CONSENT_VERSION,
+  emptyCultivo, deriveLive, realDay, stageAt, CONSENT_VERSION,
   scheduledLight, nextLightChange, checkIntervalH, nextCheckTs, whenText, vegStartOf, revisaConDedo,
-  type Cultivo, type Substrate, type SeedType, type GrowEvent, type EventType, type MetricKey, type Training, type Guide, type PotType, type Equipment,
-  type Stage, type WaterSample, type TierraAbonada,
+  type Cultivo, type Substrate, type SeedType, type GrowEvent, type EventType, type MetricKey, type Training, type Guide, type PotType, type Equipment, type ZonaRevision,
+  type Stage, type WaterSample, type TierraAbonada, type SeedSex, type Sexado,
 } from './lib'
-import { overwaterGuard, needsAttention, attentionText, metricDef, evalRange, targetHoy } from './mentor'
+import { overwaterGuard, needsAttention, attentionText, metricDef, evalRange, targetHoy, semanaFlor } from './mentor'
 import { equipoPorId } from './data/equipos'
 import { nutrientesPara, lineaPorId, OTRA_MARCA } from './data/nutrientes'
+import { intervaloSexado, NOCHE_CONFIRM } from './data/floracion'
 
 type View = 'front' | 'cenital'
 
@@ -73,6 +75,16 @@ function abonoFields(o: Record<string, unknown>, c: Pick<Cultivo, 'substrate' | 
   const yaAbonaba = !!lineaPorId(raw) || (!!c.germTs && realDay(c.germTs) >= vegStartOf(c))
   return { nutrientesId: nutrientesPara(raw ?? OTRA_MARCA, c.substrate), tierraAbonada: yaAbonaba ? 'no' : 'nose' }
 }
+// el cultivo proyectado k días adelante (la etapa avanza con el reloj) y la medianoche de dentro
+// de k días: para decir cuándo vuelve una tarea del plan
+const enDias = (c: Cultivo, k: number): Cultivo => { const day = c.day + k; return { ...c, day, stage: stageAt(c, day) } }
+const hoyMas = (k: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k); return d.getTime() }
+
+// Floración segura (2026-09-30): ¿feminizadas, regulares o no sé? Si falta o viene mal, "no sé",
+// que se trata como regulares (lo seguro: te avisamos de mirar los nudos; se cambia en Editar)
+const seedSexDe = (v: unknown): SeedSex => (v === 'fem' || v === 'regular' ? v : 'nose')
+const nombreSexo: Record<SeedSex, string> = { fem: 'semillas feminizadas', regular: 'semillas regulares', nose: 'no sé si las semillas son feminizadas' }
+
 // nombre legible de la elección de abono (bitácora y avisos)
 const nombreAbono = (id: string | null) => {
   const l = lineaPorId(id)
@@ -96,6 +108,7 @@ function sanitizeGrows(raw: unknown[]): Cultivo[] {
       potL: num(o.potL) ?? emptyCultivo.potL,
       substrate: o.substrate === 'coco' || o.substrate === 'hidro' ? o.substrate : 'tierra',
       seedType: o.seedType === 'auto' ? 'auto' : 'foto',
+      seedSex: seedSexDe(o.seedSex),
       soakTs: num(o.soakTs),
       germTs: num(o.germTs),
       flowerTs: num(o.flowerTs),
@@ -153,6 +166,7 @@ interface AppState {
   coachDone: boolean          // ya vio el coach mark de la carpa (regar + dock)
   pendingUndo: (() => void) | null // deshacer de la última acción (mientras dura el toast)
   pendingCheck: boolean       // al abrir la carpa, abrir la revisión de la maceta (desde el aviso de Home)
+  pendingTask: PlanKind | null // al abrir la carpa, abrir la acción de esa tarea (desde el inicio)
   notifyEnabled: boolean      // recordatorios de riego (notificación local, opt-in en Ajustes)
   lastNotifiedDay: string | null // tope de 1 aviso/día
 
@@ -165,7 +179,7 @@ interface AppState {
   // navegación
   startNew: () => void
   cancelNew: () => void
-  openGrow: (id: string, opts?: { check?: boolean }) => void
+  openGrow: (id: string, opts?: { check?: boolean; task?: PlanKind }) => void
   goHome: () => void
   deleteGrow: (id: string) => void
 
@@ -182,16 +196,18 @@ interface AppState {
   removeEvent: (id: number) => void
 
   // acciones del cultivo activo
-  createGrow: (cfg: { grow: string; plants: number; substrate: Substrate; potL: number; potType?: PotType; seedType: SeedType; nutrientesId?: string | null; tierraAbonada?: TierraAbonada; lightOnHour?: number; hasController?: boolean; strain?: string | null; breeder?: string | null; flowerWeeks?: number | null; autoWeeks?: number | null; tentCm?: number | null }) => void
+  createGrow: (cfg: { grow: string; plants: number; substrate: Substrate; potL: number; potType?: PotType; seedType: SeedType; seedSex?: SeedSex; nutrientesId?: string | null; tierraAbonada?: TierraAbonada; lightOnHour?: number; hasController?: boolean; strain?: string | null; breeder?: string | null; flowerWeeks?: number | null; autoWeeks?: number | null; tentCm?: number | null }) => void
   setLightSchedule: (cfg: { lightOnHour: number; lightHours: number | null; hasController: boolean }) => void
   checkLightReminder: () => void
   setNutrientes: (id: string | null) => void
-  registerExisting: (cfg: { grow: string; plants: number; substrate: Substrate; potL: number; potType?: PotType; seedType: SeedType; weeksAgo: number; flowerWeeksAgo: number | null; nutrientesId?: string | null; tierraAbonada?: TierraAbonada; lightOnHour?: number; hasController?: boolean; strain?: string | null; breeder?: string | null; flowerWeeks?: number | null; autoWeeks?: number | null; tentCm?: number | null }) => void
+  registerExisting: (cfg: { grow: string; plants: number; substrate: Substrate; potL: number; potType?: PotType; seedType: SeedType; seedSex?: SeedSex; weeksAgo: number; flowerWeeksAgo: number | null; nutrientesId?: string | null; tierraAbonada?: TierraAbonada; lightOnHour?: number; hasController?: boolean; strain?: string | null; breeder?: string | null; flowerWeeks?: number | null; autoWeeks?: number | null; tentCm?: number | null }) => void
   transplant: (count: number) => void
   resoak: () => void
   // nutrientesId: la elección de abono del formulario (sin él se conserva, ajustada al sustrato)
-  updateGrow: (cfg: { grow: string; potL: number; potType?: PotType; substrate: Substrate; seedType: SeedType; tierraAbonada?: TierraAbonada; nutrientesId?: string | null }) => void
-  toggleLight: () => void
+  updateGrow: (cfg: { grow: string; potL: number; potType?: PotType; substrate: Substrate; seedType: SeedType; seedSex?: SeedSex; tierraAbonada?: TierraAbonada; nutrientesId?: string | null }) => void
+  setSeedSex: (s: SeedSex) => void
+  // nocheFlor: encendió en plena noche de una fotoperiódica en floración (tras confirmarlo)
+  toggleLight: (opts?: { nocheFlor?: boolean }) => void
   applyTraining: (t: Training) => void
   defoliate: () => void
   startFlowering: () => void
@@ -211,6 +227,11 @@ interface AppState {
   setGenetics: (g: { strain: string | null; breeder: string | null; flowerWeeks: number | null; autoWeeks: number | null }) => void
   setEquipment: (eq: Equipment, tentCm?: number | null) => void
   addDiagnosis: (blob: Blob, summary: string) => void   // foto + resultado a la bitácora
+  inspect: (zona: ZonaRevision) => void  // ¿Qué ves?: revisó de cerca y todo bien (da por hecha la tarea del plan)
+  // miró los nudos (semillas regulares o «no sé»): hembras, macho (restar = una planta menos) o duda
+  anotarSexado: (r: Sexado, opts?: { restar?: boolean }) => void
+  revisarCopa: () => void               // estirón: revisó la distancia de la copa a la lámpara
+  addSintomaFoto: (blob: Blob, titulo: string) => Promise<boolean>  // ¿Qué ves?: la foto del síntoma a la bitácora
 
   // Premium: sin pasarela de pago todavía; el interruptor de prueba lo activa
   premium: boolean
@@ -253,7 +274,7 @@ export const useStore = create<AppState>()(
       }
       // registra un evento (append-only) para el cultivo activo; devuelve el evento creado
       // extra.ts/day: un evento anotado después ("Ya regué ayer") va con su fecha, no con la de ahora
-      async function log(type: EventType, note?: string, photoId?: number, extra?: Partial<Pick<GrowEvent, 'metric' | 'value' | 'ts' | 'day'>>): Promise<GrowEvent | null> {
+      async function log(type: EventType, note?: string, photoId?: number, extra?: Partial<Pick<GrowEvent, 'metric' | 'value' | 'ts' | 'day' | 'zona' | 'sexo'>>): Promise<GrowEvent | null> {
         const c = selectActive(get())
         if (!c.id) return null
         const ev = await addEvent({ growId: c.id, ts: Date.now(), day: c.day, type, note, photoId, ...(extra ?? {}) })
@@ -281,6 +302,7 @@ export const useStore = create<AppState>()(
         coachDone: false,
         pendingUndo: null,
         pendingCheck: false,
+        pendingTask: null,
         notifyEnabled: false,
         lastNotifiedDay: null,
         premium: false,
@@ -292,12 +314,12 @@ export const useStore = create<AppState>()(
         // ---- navegación ----
         // OJO: toast y pendingUndo se limpian SIEMPRE al navegar — un "Deshacer" armado
         // en un cultivo no debe reaparecer (ni ejecutarse) sobre otro.
-        startNew: () => set({ creating: true, previewDay: null, toast: null, pendingUndo: null, pendingCheck: false }),
+        startNew: () => set({ creating: true, previewDay: null, toast: null, pendingUndo: null, pendingCheck: false, pendingTask: null }),
         cancelNew: () => set({ creating: false }),
-        goHome: () => set({ activeId: null, creating: false, previewDay: null, events: [], toast: null, pendingUndo: null, pendingCheck: false }),
+        goHome: () => set({ activeId: null, creating: false, previewDay: null, events: [], toast: null, pendingUndo: null, pendingCheck: false, pendingTask: null }),
 
         openGrow: (id, opts) => {
-          set({ activeId: id, creating: false, justCreated: false, previewDay: null, view: 'front', events: [], toast: null, pendingUndo: null, pendingCheck: !!opts?.check })
+          set({ activeId: id, creating: false, justCreated: false, previewDay: null, view: 'front', events: [], toast: null, pendingUndo: null, pendingCheck: !!opts?.check, pendingTask: opts?.task ?? null })
           get().recomputeTime()
           listEvents(id).then((evs) => { if (get().activeId === id) set({ events: evs }) })
         },
@@ -315,7 +337,7 @@ export const useStore = create<AppState>()(
         },
 
         // ---- crear (arranca EN REMOJO: semillas en agua, germTs aún null) ----
-        createGrow: ({ grow, plants, substrate, potL, potType = 'tela', seedType, nutrientesId = null, tierraAbonada = 'nose', lightOnHour = 6, hasController = false, strain = null, breeder = null, flowerWeeks = null, autoWeeks = null, tentCm = null }) => {
+        createGrow: ({ grow, plants, substrate, potL, potType = 'tela', seedType, seedSex = 'nose', nutrientesId = null, tierraAbonada = 'nose', lightOnHour = 6, hasController = false, strain = null, breeder = null, flowerWeeks = null, autoWeeks = null, tentCm = null }) => {
           const base: Cultivo = {
             ...emptyCultivo,
             id: genId(),
@@ -325,6 +347,7 @@ export const useStore = create<AppState>()(
             potL,
             substrate,
             seedType,
+            seedSex,
             nutrientesId: nutrientesPara(nutrientesId, substrate),
             tierraAbonada,
             potType, lightOnHour, hasController,
@@ -347,7 +370,7 @@ export const useStore = create<AppState>()(
         },
 
         // ---- registrar una planta que YA está creciendo (sin pasar por el remojo) ----
-        registerExisting: ({ grow, plants, substrate, potL, potType = 'tela', seedType, weeksAgo, flowerWeeksAgo, nutrientesId = null, tierraAbonada = 'nose', lightOnHour = 6, hasController = false, strain = null, breeder = null, flowerWeeks = null, autoWeeks = null, tentCm = null }) => {
+        registerExisting: ({ grow, plants, substrate, potL, potType = 'tela', seedType, seedSex = 'nose', weeksAgo, flowerWeeksAgo, nutrientesId = null, tierraAbonada = 'nose', lightOnHour = 6, hasController = false, strain = null, breeder = null, flowerWeeks = null, autoWeeks = null, tentCm = null }) => {
           const now = Date.now()
           const germTs = now - weeksAgo * 7 * 86400000
           const base: Cultivo = {
@@ -359,6 +382,7 @@ export const useStore = create<AppState>()(
             potL,
             substrate,
             seedType,
+            seedSex,
             nutrientesId: nutrientesPara(nutrientesId, substrate),
             tierraAbonada,
             potType, lightOnHour, hasController,
@@ -410,7 +434,7 @@ export const useStore = create<AppState>()(
         },
 
         // ---- editar los datos del cultivo tras crearlo ----
-        updateGrow: ({ grow, potL, potType, substrate, seedType, tierraAbonada, nutrientesId: nutPedido }) => {
+        updateGrow: ({ grow, potL, potType, substrate, seedType, seedSex, tierraAbonada, nutrientesId: nutPedido }) => {
           const c = selectActive(get())
           if (!c.id) return
           const changes: string[] = []
@@ -419,6 +443,8 @@ export const useStore = create<AppState>()(
           if (potType && potType !== c.potType) changes.push(potType === 'tela' ? 'maceta de tela' : 'maceta de plástico')
           if (substrate !== c.substrate) changes.push(`sustrato ${substrate}`)
           if (tierraAbonada && tierraAbonada !== c.tierraAbonada) changes.push({ si: 'tierra abonada', no: 'tierra sin abono', nose: 'tierra abonada: no sé' }[tierraAbonada])
+          // feminizadas, regulares o no sé: se puede corregir siempre (con regulares, se buscan machos)
+          if (seedSex && seedSex !== c.seedSex) changes.push(nombreSexo[seedSex])
           // al pasar a coco o hidro no queda "solo agua" (ni una línea que no es de ese sustrato)
           const nutrientesId = nutrientesPara(nutPedido !== undefined ? nutPedido : c.nutrientesId, substrate)
           if (nutrientesId !== c.nutrientesId) changes.push(`abono: ${nombreAbono(nutrientesId)}`)
@@ -437,7 +463,7 @@ export const useStore = create<AppState>()(
             (g) => {
               const now = Date.now()
               const next = { ...g, grow: grow.trim() || g.grow, potL, potType: potType ?? g.potType, substrate, seedType: seedEditable ? seedType : g.seedType,
-                nutrientesId, tierraAbonada: tierraAbonada ?? g.tierraAbonada, ...(newRhythm ? { waterSamples: [] } : {}) }
+                seedSex: seedSex ?? g.seedSex, nutrientesId, tierraAbonada: tierraAbonada ?? g.tierraAbonada, ...(newRhythm ? { waterSamples: [] } : {}) }
               const live = deriveLive(next) // cambiar el tipo puede recalcular la etapa
               const out = { ...next, ...live }
               if (aHidro && out.germTs) {
@@ -468,13 +494,25 @@ export const useStore = create<AppState>()(
           log('nota', `Abono: ${nombreAbono(id)}`)
         },
 
-        // ---- luz de la carpa (visual: la escena 3D pasa a noche) ----
-        toggleLight: () => {
+        // ---- feminizadas, regulares o no sé (desde la tarea de mirar los nudos: «son feminizadas») ----
+        setSeedSex: (sx) => {
           const c = selectActive(get())
+          if (!c.id || c.seedSex === sx) return
+          patchActive((g) => ({ ...g, seedSex: sx }), { toast: sx === 'fem' ? 'Feminizadas · ya no hace falta mirar los nudos' : 'Cultivo actualizado', pendingUndo: null })
+          log('nota', 'Editado: ' + nombreSexo[sx])
+        },
+
+        // ---- luz de la carpa (visual: la escena 3D pasa a noche) ----
+        // nocheFlor: encendió en plena noche de una fotoperiódica en floración (la hoja de Luz lo
+        // confirma antes): queda en la bitácora y el plan adelanta la búsqueda de plátanos
+        toggleLight: (opts) => {
+          const c = selectActive(get())
+          const noche = !!opts?.nocheFlor && !c.light
           patchActive((g) => ({ ...g, light: !g.light, lightOverrideUntil: nextLightChange(g) }), {
-            toast: c.light ? 'Luz apagada · hasta el siguiente cambio del horario' : 'Luz encendida · hasta el siguiente cambio del horario',
+            toast: noche ? NOCHE_CONFIRM.aviso : c.light ? 'Luz apagada · hasta el siguiente cambio del horario' : 'Luz encendida · hasta el siguiente cambio del horario',
             pendingUndo: null,
           })
+          if (noche) log('luznoche', NOCHE_CONFIRM.bitacora)
         },
 
         // ---- horario de luz ----
@@ -785,6 +823,70 @@ export const useStore = create<AppState>()(
             .catch(() => set({ toast: 'No se pudo guardar el diagnóstico', pendingUndo: null }))
         },
 
+        // ¿Qué ves?: la foto de lo que se ve raro, para compararla en unos días. Es un primer plano:
+        // va como 'sintoma' (no 'foto'), así no entra al timelapse. true si quedó guardada
+        addSintomaFoto: async (blob, titulo) => {
+          const c = selectActive(get())
+          if (!c.id) return false
+          try {
+            const pid = await dbAddPhoto({ growId: c.id, ts: Date.now(), blob })
+            const ev = await log('sintoma', titulo, pid).catch(() => null)
+            if (!ev) deletePhoto(pid).catch(() => {})
+            return !!ev
+          } catch {
+            return false
+          }
+        },
+
+        // la revisión de cerca de la semana salió bien: a la bitácora (el plan la da por hecha)
+        inspect: (zona) => {
+          log('inspeccion', zona === 'hojas' ? 'Revisé debajo de las hojas: todo bien' : 'Revisé los cogollos: todo bien', undefined, { zona })
+        },
+
+        // miró los nudos. hembras: se acaba la tarea; duda: te avisamos en 2–3 días (3–4 en el
+        // vegetativo); macho: lo sacó de la carpa y, si lo confirma, una planta menos (con Deshacer,
+        // que devuelve la planta y quita el registro)
+        anotarSexado: (r, opts) => {
+          const c = selectActive(get())
+          if (!c.id) return
+          const id = c.id
+          const n = c.plants
+          const restar = r === 'macho' && !!opts?.restar && n > 1
+          const quedan = (k: number) => (k === 1 ? 'queda 1 planta' : `quedan ${k} plantas`)
+          // la próxima mirada, si aún cae en su ventana (la misma cuenta que el plan)
+          const iv = intervaloSexado(c) ?? 2
+          const sigue = intervaloSexado(enDias(c, iv)) != null
+          const note = r === 'hembras' ? (n === 1 ? 'Miré los nudos: es hembra' : 'Miré los nudos: todas son hembras')
+            : r === 'duda' ? 'Miré los nudos: aún no se sabe'
+            : restar ? `Quité un macho · ${quedan(n - 1)}` : 'Quité un macho'
+          const myToast = r === 'hembras' ? 'Anotado · ya no hace falta mirar los nudos'
+            : r === 'duda' ? (sigue ? `Anotado · te avisamos ${whenText(hoyMas(iv))}` : 'Anotado en la bitácora')
+            : restar ? `Quité un macho · ${quedan(n - 1)}` : 'Quité un macho · anotado en la bitácora'
+          const prev = { plants: c.plants, pots: c.pots }
+          patchActive((g) => (restar ? { ...g, plants: n - 1, pots: Math.min(n - 1, 3) } : g), { toast: myToast, pendingUndo: null })
+          log('sexado', note, undefined, { sexo: r }).then((ev) => {
+            if (get().activeId !== id || get().toast !== myToast) return
+            set({
+              pendingUndo: () => {
+                set((st) => ({
+                  grows: st.grows.map((g) => (g.id === id ? { ...g, ...prev } : g)),
+                  events: ev?.id != null ? st.events.filter((e) => e.id !== ev.id) : st.events,
+                }))
+                if (ev?.id != null) deleteEvent(ev.id).catch(() => {})
+              },
+            })
+          })
+        },
+
+        // estirón: revisó la distancia de la copa a la lámpara (el plan la da por hecha)
+        revisarCopa: () => {
+          const c = selectActive(get())
+          if (!c.id) return
+          const sf = semanaFlor(enDias(c, 3))
+          set({ toast: sf != null && sf <= 3 ? `Anotado · te avisamos ${whenText(hoyMas(3))}` : 'Anotado en la bitácora', pendingUndo: null })
+          log('copa', 'Revisé la distancia de la copa a la lámpara')
+        },
+
         // sin Premium no hay respaldo en la nube; el toast solo se ve dentro de una carpa
         setPremium: (v) => set({
           premium: v,
@@ -855,7 +957,7 @@ export const useStore = create<AppState>()(
           const ev = get().events.find((e) => e.id === evId)
           if (!ev) return
           deleteEvent(evId).catch(() => {})
-          if ((ev.type === 'foto' || ev.type === 'diagnostico') && ev.photoId != null) deletePhoto(ev.photoId).catch(() => {})
+          if ((ev.type === 'foto' || ev.type === 'diagnostico' || ev.type === 'sintoma') && ev.photoId != null) deletePhoto(ev.photoId).catch(() => {})
           const rest = get().events.filter((e) => e.id !== evId)
           set({ events: rest })
           // el estado del cultivo que salía de ese registro vuelve al anterior
@@ -938,16 +1040,17 @@ export const useStore = create<AppState>()(
           // evento de riego); con 3 en vegetativo, la demo ya muestra el ritmo aprendido (~3 días)
           // abono: la plántula en tierra abonada (solo agua unas 3 semanas desde el trasplante), el
           // vegetativo en tierra sin abono con su marca y la floración en coco con su tabla repartida
-          const g1 = mk({ grow: 'Demo · Plántula', plants: 2, pots: 2, potL: 7, substrate: 'tierra', seedType: 'foto', soakTs: now - 5 * D, germTs: now - 3 * D, lastWaterTs: now - 1 * D,
+          // semillas: feminizadas, salvo el vegetativo, que muestra la tarea de mirar los nudos
+          const g1 = mk({ grow: 'Demo · Plántula', plants: 2, pots: 2, potL: 7, substrate: 'tierra', seedType: 'foto', seedSex: 'fem', soakTs: now - 5 * D, germTs: now - 3 * D, lastWaterTs: now - 1 * D,
             nutrientesId: 'biobizz', tierraAbonada: 'si',
             waterBaseTs: now - 1 * D, waterSamples: [{ ts: now - 1 * D, h: 48, stage: 'plantula' }] })
-          const g2 = mk({ grow: 'Demo · Vegetativo', plants: 3, pots: 3, potL: 11, substrate: 'tierra', seedType: 'foto', training: 'lst', soakTs: now - 30 * D, germTs: now - 28 * D, lastWaterTs: now - 2 * D, readings: { temp: 25, hr: 62, ph: 6.5 }, readingDays: { temp: 27, hr: 27, ph: 27 },
+          const g2 = mk({ grow: 'Demo · Vegetativo', plants: 3, pots: 3, potL: 11, substrate: 'tierra', seedType: 'foto', seedSex: 'regular', training: 'lst', soakTs: now - 30 * D, germTs: now - 28 * D, lastWaterTs: now - 2 * D, readings: { temp: 25, hr: 62, ph: 6.5 }, readingDays: { temp: 27, hr: 27, ph: 27 },
             nutrientesId: 'canna-terra', tierraAbonada: 'no',
             waterBaseTs: now - 2 * D, lastCheckTs: now - 3 * D, wetTipDone: true,
             waterSamples: [{ ts: now - 8 * D, h: 72, stage: 'veg' }, { ts: now - 5 * D, h: 72, stage: 'veg' }, { ts: now - 2 * D, h: 72, stage: 'veg' }] })
-          const g3 = mk({ grow: 'Demo · Floración', plants: 3, pots: 3, potL: 19, substrate: 'coco', seedType: 'foto', soakTs: now - 63 * D, germTs: now - 61 * D, flowerTs: now - 21 * D, lastWaterTs: now - 1 * D, readings: { ph: 5.9, hr: 48 }, readingDays: { ph: 55, hr: 58 },
+          const g3 = mk({ grow: 'Demo · Floración', plants: 3, pots: 3, potL: 19, substrate: 'coco', seedType: 'foto', seedSex: 'fem', soakTs: now - 63 * D, germTs: now - 61 * D, flowerTs: now - 21 * D, lastWaterTs: now - 1 * D, readings: { ph: 5.9, hr: 48 }, readingDays: { ph: 55, hr: 58 },
             nutrientesId: 'canna-coco' })
-          const g4 = mk({ grow: 'Demo · Terminado', plants: 2, pots: 2, potL: 11, substrate: 'tierra', seedType: 'auto', soakTs: now - 100 * D, germTs: now - 98 * D, harvestedTs: now - 20 * D, finishedTs: now - 6 * D, dryWeight: 85,
+          const g4 = mk({ grow: 'Demo · Terminado', plants: 2, pots: 2, potL: 11, substrate: 'tierra', seedType: 'auto', seedSex: 'fem', soakTs: now - 100 * D, germTs: now - 98 * D, harvestedTs: now - 20 * D, finishedTs: now - 6 * D, dryWeight: 85,
             tierraAbonada: 'si' })
           const evs: GrowEvent[] = []
           const ev = (growId: string, daysAgo: number, day: number, type: EventType, note?: string) =>
@@ -1159,6 +1262,9 @@ export const useStore = create<AppState>()(
           // abono seguro: tierra abonada y, en coco e hidro, nada de "solo agua". Los datos de antes
           // de la pregunta de la tierra se migran con lo que ya hacían (ver abonoFields)
           Object.assign(c, abonoFields(g, c))
+          // floración segura: los cultivos de antes de la pregunta de la semilla pasan a "no sé"
+          // (te avisamos de mirar los nudos por si acaso; se corrige en Editar)
+          c.seedSex = seedSexDe(g.seedSex)
           if (!c.equipment || typeof c.equipment !== 'object') c.equipment = {}
           if (!c.readings) c.readings = {}
           if (!c.readingDays) c.readingDays = {}

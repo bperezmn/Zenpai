@@ -107,9 +107,10 @@ export async function cloudPull(): Promise<CloudPull | string> {
   if (eErr) return 'Bitácora: ' + eErr.message
   const events = (evRows ?? []).map((r) => r.data as GrowEvent)
 
-  // fotos: solo las que la bitácora referencia (metadatos viven en el evento 'foto')
+  // fotos: solo las que la bitácora referencia (metadatos viven en su evento: la foto del día, el
+  // diagnóstico o el síntoma de ¿Qué ves?)
   const photos: CloudPull['photos'] = []
-  const refs = events.filter((e) => e.type === 'foto' && e.photoId != null)
+  const refs = events.filter((e) => (e.type === 'foto' || e.type === 'diagnostico' || e.type === 'sintoma') && e.photoId != null)
   for (const ev of refs) {
     const { data: blob, error } = await supabase.storage.from('photos').download(`${uid}/${ev.photoId}.jpg`)
     if (error || !blob) continue // una foto perdida no debe frenar la restauración

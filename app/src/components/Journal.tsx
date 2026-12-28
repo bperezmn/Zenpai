@@ -8,8 +8,10 @@ import TimelapseCamera from './TimelapseCamera'
 // floración, cosecha, terminado) definen el estado del cultivo: borrarlos dejaría la
 // bitácora mintiendo (p.ej. un cultivo "secando" sin ninguna cosecha registrada).
 // (las revisiones, hojas caídas y el depósito también: al borrarlos, el cultivo vuelve al estado anterior)
-const DELETABLE = new Set<EventType>(['riego', 'nota', 'medicion', 'sed', 'foto', 'diagnostico', 'revision', 'caida', 'deposito', 'solucion'])
-const hasPhoto = (e: GrowEvent): e is GrowEvent & { photoId: number } => (e.type === 'foto' || e.type === 'diagnostico') && e.photoId != null
+// (floración: mirar los nudos, la distancia de la luz y la luz de noche son de diario: borrarlos solo
+// quita la tarea hecha del plan; la planta que restó «Quité un macho» se devuelve con su Deshacer)
+const DELETABLE = new Set<EventType>(['riego', 'nota', 'medicion', 'sed', 'foto', 'diagnostico', 'revision', 'caida', 'deposito', 'solucion', 'inspeccion', 'sintoma', 'sexado', 'copa', 'luznoche'])
+const hasPhoto = (e: GrowEvent): e is GrowEvent & { photoId: number } => (e.type === 'foto' || e.type === 'diagnostico' || e.type === 'sintoma') && e.photoId != null
 
 const TrashIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -57,12 +59,12 @@ export default function Journal({ onClose }: { onClose: () => void }) {
   return (
     <div className="absolute inset-0 z-50" onClick={onClose}>
       <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,.55)', backdropFilter: 'blur(2px)' }} />
-      <div className="absolute left-0 right-0 bottom-0 glass rounded-t-3xl px-5 pt-3 pb-6 max-h-[72%] flex flex-col"
+      <div className="absolute left-0 right-0 bottom-0 glass rounded-t-3xl px-6 pt-3 pb-6 max-h-[82%] flex flex-col"
         onClick={(e) => e.stopPropagation()} style={{ animation: 'sheetUp .28s ease-out' }}>
         <div className="mx-auto mb-3 h-1 w-10 rounded-full" style={{ background: 'var(--glass-bd)' }} />
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
-            <h3 className="display font-bold text-[1.05rem] leading-tight">Bitácora</h3>
+            <h3 className="display font-semibold text-[1.3rem] leading-tight">Bitácora</h3>
             <div className="text-[.74rem] mt-0.5 truncate" style={{ color: 'var(--faint)' }}>
               {grow} · {events.length} {events.length === 1 ? 'evento' : 'eventos'}
             </div>
@@ -91,22 +93,21 @@ export default function Journal({ onClose }: { onClose: () => void }) {
             Aún no hay registros. Riega o cuida tu cultivo y aparecerán aquí.
           </p>
         ) : (
-          <div className="overflow-y-auto min-h-0 -mx-1 px-1 space-y-1.5">
+          <div className="overflow-y-auto min-h-0 -mx-1 px-1">
             {rows.map((ev) => {
               const m = EVENT_META[ev.type]
               const confirming = delId != null && delId === ev.id
               const thumb = hasPhoto(ev) ? urls[ev.photoId] : undefined
               return (
-                <div key={ev.id} className="flex items-center gap-3 rounded-[5px] px-3 py-2.5"
-                  style={{ background: 'rgba(255,255,255,.04)', border: '1px solid var(--glass-bd)' }}>
+                <div key={ev.id} className="flex items-center gap-3 py-3 hair" style={{ minHeight: 60 }}>
                   {thumb && (
                     <button onClick={() => setViewing(ev.photoId!)} className="flex-none">
-                      <img src={thumb} alt={ev.type === 'diagnostico' ? 'foto del diagnóstico' : 'foto del cultivo'} className="w-12 h-12 rounded-[5px] object-cover" style={{ border: '1px solid var(--glass-bd)' }} />
+                      <img src={thumb} alt={ev.type === 'diagnostico' ? 'foto del diagnóstico' : ev.type === 'sintoma' ? 'foto del síntoma' : 'foto del cultivo'} className="w-12 h-12 rounded-[5px] object-cover" style={{ border: '1px solid var(--glass-bd)' }} />
                     </button>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-[.85rem] font-semibold leading-tight">{ev.note || m.label}</div>
-                    <div className="text-[.74rem] mt-0.5" style={{ color: 'var(--faint)' }}>{ev.type === 'diagnostico' && ev.note ? `${m.label} · ` : ''}{fmtWhen(ev.ts)} · {ev.type === 'sembrado' ? 'en remojo' : `día ${ev.day}`}</div>
+                    <div className="text-[.95rem] font-medium leading-snug">{ev.note || m.label}</div>
+                    <div className="text-[.8rem] mt-0.5" style={{ color: 'var(--faint)' }}>{(ev.type === 'diagnostico' || ev.type === 'sintoma') && ev.note ? `${m.label} · ` : ''}{fmtWhen(ev.ts)} · {ev.type === 'sembrado' ? 'en remojo' : `día ${ev.day}`}</div>
                   </div>
                   {confirming ? (
                     <div className="flex items-center gap-1.5 flex-none">
@@ -117,7 +118,7 @@ export default function Journal({ onClose }: { onClose: () => void }) {
                     </div>
                   ) : DELETABLE.has(ev.type) ? (
                     <button onClick={() => setDelId(ev.id ?? null)} title="Borrar registro" aria-label="Borrar registro"
-                      className="flex-none w-8 h-8 rounded-[5px] flex items-center justify-center" style={{ color: 'var(--faint)' }}>
+                      className="flex-none w-11 h-11 -mr-2 rounded-[5px] flex items-center justify-center" style={{ color: 'var(--faint)' }}>
                       <TrashIcon />
                     </button>
                   ) : null}
@@ -142,7 +143,7 @@ export default function Journal({ onClose }: { onClose: () => void }) {
 
       <style>{`
         @keyframes sheetUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
-        .jbtn-note{height:32px;padding:0 .75rem;border:1px solid rgba(255,255,255,.4);border-radius:5px;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.82rem;cursor:pointer;background:transparent;color:var(--text);white-space:nowrap}
+        .jbtn-note{height:44px;padding:0 .75rem;border:1px solid rgba(255,255,255,.4);border-radius:5px;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.82rem;cursor:pointer;background:transparent;color:var(--text);white-space:nowrap}
         .jbtn-save{height:34px;padding:0 .9rem;border:none;border-radius:5px;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.82rem;cursor:pointer;background:#fff;color:#000}
         .jbtn-ghost{height:34px;padding:0 .8rem;border:1px solid rgba(255,255,255,.4);border-radius:5px;font-family:'Instrument Sans',system-ui,sans-serif;font-weight:600;font-size:.82rem;cursor:pointer;background:transparent;color:var(--text)}
       `}</style>
