@@ -44,7 +44,7 @@ export default defineConfig({
             // las fotos llevan ?v=N (cache busting): el patrón tiene que aceptar la query
             urlPattern: /\/assets\/.*\.(?:jpg|jpeg|png|webp)(?:\?.*)?$/,
             handler: 'CacheFirst',
-            // las 214 fotos de la carpa ya casi llenaban las 240 de antes
+            // un cultivo usa ~40 fotos del ciclo (día y noche): caben varios cultivos
             options: { cacheName: 'zenpai-imagenes', expiration: { maxEntries: 300 } },
           },
           {
