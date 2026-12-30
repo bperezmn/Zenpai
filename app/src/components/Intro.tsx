@@ -16,13 +16,13 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   const done = useRef(onDone)
   done.current = onDone
   const ajar = ajarImg(c)
-  const cerrada = closedImg(c)
+  const cerrada = closedImg()
 
   useEffect(() => {
     let alive = true
     const load = (src: string) => new Promise<void>((res) => { const i = new Image(); i.onload = () => res(); i.onerror = () => res(); i.src = src })
     // tope de 1.5 s: sin red la apertura no se queda en negro
-    Promise.race([Promise.all([load(cerrada), ...(ajar ? [load(ajar)] : [])]), new Promise<void>((r) => setTimeout(r, 1500))])
+    Promise.race([Promise.all([load(cerrada), load(ajar)]), new Promise<void>((r) => setTimeout(r, 1500))])
       .then(() => { if (alive) setReady(true) })
     return () => { alive = false }
   }, [ajar, cerrada])
@@ -40,9 +40,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       {ready && (
         // mismo desplazamiento que la escena de frente (TentView): si no, al fundirse se ve doble
         <div className="absolute inset-x-0" style={{ top: -84, bottom: 84 }}><Lienzo>
-          {ajar && <img src={ajar} alt="" className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700" style={{ opacity: phase >= 2 ? 0 : 1 }} />}
-          {/* sin entreabierta (coco, hidro) la puerta cerrada se funde directo con la carpa */}
-          <img src={cerrada} alt="" className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700" style={{ opacity: phase >= (ajar ? 1 : 2) ? 0 : 1 }} />
+          <img src={ajar} alt="" className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700" style={{ opacity: phase >= 2 ? 0 : 1 }} />
+          <img src={cerrada} alt="" className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700" style={{ opacity: phase >= 1 ? 0 : 1 }} />
         </Lienzo></div>
       )}
       <div className="label absolute bottom-16 left-0 right-0 text-center" style={{ color: 'rgba(255,255,255,.85)', textShadow: '0 2px 10px rgba(0,0,0,.9)' }}>

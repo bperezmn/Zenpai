@@ -388,17 +388,17 @@ export const CONSENT_VERSION = 1
 
 // ===== imágenes de la carpa: el set fotorrealista de Bruno (2026-09-23) =====
 // Todas las fotos comparten cámara, encuadre, luz y carpa (1493×2000, 3:4) y viven en assets/carpa/:
-//   ciclo/            TIERRA, carpa nueva (dic. 2026): la planta crece foto a foto. ciclo-dNNN sin poda (una cola
+//   ciclo/            carpa nueva (dic. 2026): la planta crece foto a foto. ciclo-dNNN sin poda (una cola
 //                     al centro), apical-dNNN (dos colas), lst-dNNN (amarres, copa pareja); d000 vacía. Con 2 y 3
 //                     macetas el nombre lleva el número: ciclo2-dNNN, apical3-dNNN…
-//                     Su noche (noche/noche-…) y su puerta (frente/puerta-*, puerta-*-2p|3p) usan el mismo encuadre
-//   frente/           puertas, y el set anterior por etapa para coco e hidro
-//   noche/            luz apagada por etapa y nº de macetas (coco e hidro)
+//                     Tierra no lleva prefijo; coco e hidro sí: coco-ciclo2-dNNN, hidro-lst-dNNN…
+//   noche/            la misma foto con la luz apagada: noche-<nombre de la foto de día>
+//   frente/           puerta cerrada y entreabierta (puerta-[coco-|hidro-]{vacia|veg|flor}[-2p|-3p])
 //   top/              vista desde arriba por etapa, luz (día/noche/frío/calor) y macetas
 // El arte anterior quedó archivado en app/_assets_arte_ia/.
 // Rutas relativas a la base del deploy (BASE_URL termina en '/'): así la app funciona igual en raíz
 // (localhost) que bajo subcarpeta (GitHub Pages). ?v=N obliga al teléfono a pedir la foto de nuevo.
-const IMG_V = '?v=7'
+const IMG_V = '?v=8'
 const A = (name: string) => `${import.meta.env.BASE_URL}assets/${name}.webp${IMG_V}`
 export const carpaImg = (path: string) => C(path)
 const C = (path: string) => `${import.meta.env.BASE_URL}assets/carpa/${path}.webp${IMG_V}`
@@ -447,7 +447,7 @@ export function isDefoliated(c: Cultivo): boolean {
 
 const potsOf = (c: Pick<Cultivo, 'pots'>) => Math.min(Math.max(c.pots, 1), 3)
 
-// ----- el ciclo foto a foto (tierra, de 1 a 3 macetas) -----
+// ----- el ciclo foto a foto (tierra, coco e hidro, de 1 a 3 macetas) -----
 // Día de la curva de referencia en que se tomó cada foto (plántula 0–17, vegetativo desde el 18,
 // 12/12 en el 42, 60 días de flor). Para colocar a TU planta se usa su propio calendario:
 // dentro de plántula, la fracción de la etapa; en vegetativo, los días desde que empezó (su
@@ -455,19 +455,20 @@ const potsOf = (c: Pick<Cultivo, 'pots'>) => Math.min(Math.max(c.pots, 1), 3)
 const CICLO_PLANTULA = [3, 7, 10, 14]                   // fracción de 18 días
 const CICLO_VEG = [[0, 21], [6, 26], [11, 31], [16, 36], [22, 42]] as const   // [días en veg, foto]
 const CICLO_FLOR = [47, 52, 57, 63, 73, 78, 84, 91, 95]   // fracción de 60 días desde el 12/12 del día 42
-const cicloImg = (d: number, pots: number, set: 'ciclo' | 'apical' | 'lst' = 'ciclo') =>
-  C(`ciclo/${set}${pots === 1 ? '' : pots}-d${String(d).padStart(3, '0')}`)
-// la carpa nueva existe para tierra; coco e hidro siguen con el set anterior
-export const carpaNueva = (c: Pick<Cultivo, 'substrate'>) => c.substrate === 'tierra'
+// tierra va sin prefijo en el nombre de la foto; coco e hidro llevan el suyo
+const prefijo = (sub: Substrate) => (sub === 'tierra' ? '' : `${sub}-`)
+const cicloImg = (d: number, c: Pick<Cultivo, 'pots' | 'substrate'>, set: 'ciclo' | 'apical' | 'lst' = 'ciclo') => {
+  const p = potsOf(c)
+  return C(`ciclo/${prefijo(c.substrate)}${set}${p === 1 ? '' : p}-d${String(d).padStart(3, '0')}`)
+}
 // apical y LST tienen su propia planta desde el día 26 hasta el secado; antes, las tres son iguales.
 // Con la técnica ya aplicada se ve desde el primer día de vegetativo (nunca antes de la 26).
 // Lollipop, defoliación y hojas caídas aún no tienen foto en la carpa nueva: se ve la planta de su día.
 function cicloFoto(c: Cultivo): string {
   const d = cicloDia(c)
-  const p = potsOf(c)
   const set = c.training === 'apical' || c.training === 'lst' ? c.training : 'ciclo'
-  if (set === 'ciclo' || c.stage === 'plantula') return cicloImg(d, p)
-  return cicloImg(Math.max(d, 26), p, set)
+  if (set === 'ciclo' || c.stage === 'plantula') return cicloImg(d, c)
+  return cicloImg(Math.max(d, 26), c, set)
 }
 export type CicloInput = Pick<Cultivo, 'day' | 'stage' | 'seedType' | 'flowerTs' | 'germTs' | 'flowerWeeks' | 'autoWeeks'>
 // día del cultivo en que empieza el vegetativo / la floración, y cuántos días dura la flor
@@ -504,8 +505,8 @@ export function cicloDia(c: CicloInput): number {
 }
 
 // primeros días de plántula (el primer tercio: días 0–5 en una fotoperiódica): todavía son brotes
-// con cotiledones, no plántulas con hojas. En tierra ya lo cubre el ciclo; el resto
-// (coco, hidro, su noche y la vista desde arriba) tiene sus propias fotos de brote.
+// con cotiledones, no plántulas con hojas. De frente ya lo cubre el ciclo; la vista desde
+// arriba tiene su propia foto de brote.
 function esBrote(c: CicloInput): boolean {
   if (c.stage !== 'plantula') return false
   const len = c.seedType === 'auto' ? vegStartOf(c) : 18
@@ -522,25 +523,10 @@ export function topImg(c: Cultivo, state: SceneState = 'dia'): string {
   return C(`top/top-${key}-${state}-${potsOf(c)}p`)
 }
 
-// foto de día según etapa, día, macetas, sustrato, hojas caídas y entrenamiento.
-// Las fotos de plantas caídas ("sed") salen SOLO si el usuario anotó hojas caídas después del
-// último riego (el reloj no lo sabe); regar las quita. En hidro no hay caída por sed.
+// foto de día: la carpa vacía hasta que hay planta, y después el ciclo foto a foto.
 function dayImg(c: Cultivo): string {
-  const s = c.stage
-  const p = potsOf(c)
-  const caidas = isDrooping(c)
-  const vacia = s === 'vacia' || s === 'germinacion' || s === 'remojo'
-  if (carpaNueva(c)) return vacia ? cicloImg(0, p) : cicloFoto(c)
-  if (s === 'secando') return C('frente/secado')
-  if (vacia) return C(p === 1 ? 'frente/carpa-vacia' : `frente/vacia-${p}p`)
-  const growing = s === 'plantula' || s === 'veg' || s === 'flor'
-  // coco e hidro (la sed solo se ve en vegetativo cuando hay 2–3 macetas)
-  const sub = c.substrate
-  if (esBrote(c)) return C(`frente/${sub}-brote-${p}p`)
-  if (caidas && (p === 1 || s === 'veg')) return C(`frente/${sub}-sed-${p}p`)
-  if (growing) return C(`frente/${sub}-${s}-${p}p`)
-  // cosecha: el cubo de hidro se queda (con la planta en flor); en coco manda la planta madura
-  return C(sub === 'hidro' ? `frente/hidro-flor-${p}p` : `frente/cosecha-${p}p`)
+  const vacia = c.stage === 'vacia' || c.stage === 'germinacion' || c.stage === 'remojo'
+  return vacia ? cicloImg(0, c) : cicloFoto(c)
 }
 
 // imagen frontal: remojo = el vaso de agua; noche = luz apagada; si no, la foto de día
@@ -551,36 +537,27 @@ export function frontImg(c: Cultivo, view: 'front' | 'cenital', state: SceneStat
   return dayImg(c)
 }
 
-// imagen de noche (luz apagada) por etapa y macetas; el secado ya es una foto con la luz apagada.
-// Si de día se ve una foto del ciclo (tierra), de noche va SU versión apagada:
-// la planta no puede cambiar de tamaño al apagar la luz.
+// imagen de noche: la versión apagada de la MISMA foto de día (la planta no puede cambiar de
+// tamaño al apagar la luz). El secado ya es una foto con la luz apagada.
 export function nightImg(c: Cultivo): string {
-  const s = c.stage
-  if (s === 'secando') return dayImg(c)
-  const ciclo = dayImg(c).match(/ciclo\/(\w+-d\d{3})/)
-  if (ciclo) return C(`noche/noche-${ciclo[1]}`)
-  if (esBrote(c)) return C(`noche/noche-brote-${potsOf(c)}p`)
-  const key = s === 'vacia' || s === 'germinacion' || s === 'remojo' ? 'vacia' : s
-  return C(`noche/noche-${key}-${potsOf(c)}p`)
+  return c.stage === 'secando' ? dayImg(c) : dayImg(c).replace('/ciclo/', '/noche/noche-')
 }
 
-// cuadro "entreabierta" para la animación de apertura, según etapa y macetas. Por la rendija se
-// ve la maceta: en coco e hidro (otro sustrato, otro recipiente) no hay foto entreabierta que
-// case con la escena, así que la apertura va directa de cerrada a la carpa (null).
-export function ajarImg(c: Pick<Cultivo, 'stage' | 'pots' | 'substrate'>): string | null {
-  if (c.substrate !== 'tierra') return null
+// cuadro "entreabierta" para la animación de apertura, según etapa, macetas y sustrato
+// (por la rendija se ve la maceta o el cubo)
+export function ajarImg(c: Pick<Cultivo, 'stage' | 'pots' | 'substrate'>): string {
   const key = c.stage === 'flor' || c.stage === 'cosecha' || c.stage === 'secando' ? 'flor' : c.stage === 'veg' ? 'veg' : 'vacia'
   const p = potsOf(c)
-  return C(p === 1 ? `frente/puerta-${key}` : `frente/puerta-${key}-${p}p`)
+  return C(`frente/puerta-${prefijo(c.substrate)}${key}${p === 1 ? '' : `-${p}p`}`)
 }
 
-export const closedImg = (c: Pick<Cultivo, 'substrate'>) => C(carpaNueva(c) ? 'frente/puerta-cerrada' : 'frente/carpa-cerrada')
+export const closedImg = () => C('frente/puerta-cerrada')
 
 // las fotos de la puerta se piden mientras el usuario rellena el alta o espera la germinación,
 // así la apertura de la carpa ya las tiene en caché cuando toca reproducirla
 export function preloadIntro(pots: number, substrate: Substrate, stages: Stage[] = ['plantula', 'veg', 'flor']) {
-  const urls = [closedImg({ substrate }), ...stages.map((stage) => ajarImg({ stage, pots, substrate }))]
-  urls.forEach((u) => { if (u) { const i = new Image(); i.src = u } })
+  const urls = [closedImg(), ...stages.map((stage) => ajarImg({ stage, pots, substrate }))]
+  urls.forEach((u) => { const i = new Image(); i.src = u })
 }
 
 // timelapse del ciclo (Seedance, 10 s): plántula → cosecha. La línea de tiempo lo arrastra:
@@ -643,8 +620,8 @@ export function statusText(c: Cultivo, view: 'front' | 'cenital'): string {
 
 // preload selectivo: solo lo que se va a ver ahora (no las 152 imágenes)
 export function preloadFor(c: Cultivo, state: SceneState = 'dia') {
-  const urls = new Set<string | null>([closedImg(c), ajarImg(c), frontImg(c, 'front', 'dia'), nightImg(c), frontImg(c, 'front', state), topImg(c, state)])
-  urls.forEach((u) => { if (u) { const i = new Image(); i.src = u } })
+  const urls = new Set<string>([closedImg(), ajarImg(c), frontImg(c, 'front', 'dia'), nightImg(c), frontImg(c, 'front', state), topImg(c, state)])
+  urls.forEach((u) => { const i = new Image(); i.src = u })
 }
 
 // al tocar la línea de tiempo: todas las fotos que la previsualización puede mostrar para ESTE

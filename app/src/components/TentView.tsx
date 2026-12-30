@@ -3,7 +3,7 @@ import SceneFx from './SceneFx'
 import LightSheet from './LightSheet'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore, selectActive } from '../store'
-import { frontImg, carpaNueva, cenitalLabels, preloadPreview, statusText, stageLabel, stageAt, previewStage, MAX_DAY, TIMELAPSE_URL, TIMELAPSE_DAYS, HAS_TIMELAPSE, type Cultivo, type MetricKey, type SceneState } from '../lib'
+import { frontImg, cenitalLabels, preloadPreview, statusText, stageLabel, stageAt, previewStage, MAX_DAY, TIMELAPSE_URL, TIMELAPSE_DAYS, HAS_TIMELAPSE, type Cultivo, type MetricKey, type SceneState } from '../lib'
 import Lienzo from './Lienzo'
 
 // La escena cambia de foto (luz, tinte, vista, día de la previsualización) con un fundido: la
@@ -290,7 +290,7 @@ export default function TentView() {
                 style={{ opacity: preview ? 1 : 0, pointerEvents: 'none' }} />
             )}
             {/* tinte por temperatura dentro de la abertura de la puerta (frío azul / calor rojo) */}
-            <div className={`tinte ${carpaNueva(c) ? 'tinte-nueva' : ''} ${scene === 'calor' ? 'tinte-calor' : 'tinte-frio'}`}
+            <div className={`tinte ${scene === 'calor' ? 'tinte-calor' : 'tinte-frio'}`}
               style={{ opacity: view === 'front' && (scene === 'frio' || scene === 'calor') ? 1 : 0 }} />
             {/* zona de riego: el interior de la carpa, de la copa más alta al platito. Abre la
                 revisión de la maceta (o del depósito): el riego viene después, si hace falta */}
@@ -521,8 +521,7 @@ export default function TentView() {
       <style>{`
         .escena-viva{transform:none}
         .escena-viva.quieta{animation-play-state:paused}
-        .tinte{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;transition:opacity .8s ease;clip-path:polygon(23.5% 9%,60% 8.5%,66% 9.5%,70% 12%,72.5% 16%,73.5% 20%,73.5% 80%,72.5% 84%,70% 87.5%,66% 90.5%,60% 91.5%,23.5% 91.5%)}
-        .tinte-nueva{clip-path:polygon(12.5% 2.5%,62% 2.5%,70% 4%,77% 8%,82% 14%,84% 20%,84% 80%,81.5% 88%,76% 94%,69% 97.5%,60% 98.4%,12.5% 98.4%)}
+        .tinte{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;transition:opacity .8s ease;clip-path:polygon(12.5% 2.5%,62% 2.5%,70% 4%,77% 8%,82% 14%,84% 20%,84% 80%,81.5% 88%,76% 94%,69% 97.5%,60% 98.4%,12.5% 98.4%)}
         .tinte-frio{background:radial-gradient(ellipse at 50% 38%,rgba(150,195,255,.95),rgba(90,140,255,.85) 75%)}
         .tinte-calor{background:radial-gradient(ellipse at 50% 38%,rgba(255,170,110,.95),rgba(255,110,60,.85) 75%)}
         @keyframes respira{from{transform:scale(1)}to{transform:scale(1.012)}}
